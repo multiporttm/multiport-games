@@ -28,7 +28,7 @@ export async function onRequest(context) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://files.scamadviser.com https://cdn.counter.dev",
     "font-src 'self' data:",
-    "media-src 'self'",
+    "media-src 'self' blob:",
     "connect-src 'self' https://cdn.counter.dev https://t.counter.dev",
     "frame-src 'none'",
     "worker-src 'self'",
