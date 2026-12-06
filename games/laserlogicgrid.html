@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Laser Logic Grid - Multiport Games</title><meta name="description" content="Play Laser Logic Grid free online — place and rotate mirrors and splitters on a grid so laser beams hit every target sensor at once, with a limited tile budget."><link rel="canonical" href="https://games.multiportllc.com/games/laserlogicgrid"><meta property="og:title" content="Laser Logic Grid - Multiport Games"><meta property="og:description" content="Play Laser Logic Grid free online — place and rotate mirrors and splitters on a grid so laser beams hit every target sensor at once, with a limited tile budget."><meta property="og:url" content="https://games.multiportllc.com/games/laserlogicgrid"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Laser Logic Grid - Multiport Games"><meta name="twitter:description" content="Play Laser Logic Grid free online — route laser beams to every sensor with a limited tile budget."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Laser Logic Grid","description":"Play Laser Logic Grid free online instantly. Place and rotate mirror and splitter tiles on a grid so laser beams from multiple sources hit all target sensors simultaneously, with a limited tile budget. No download or signup required.","genre":"Puzzle","url":"https://games.multiportllc.com/games/laserlogicgrid","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#07090f}
+#ll-wrap{text-align:center;padding:16px}
+#ll-stats{color:#eee;font-size:1rem;margin-bottom:10px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+#ll-board{display:inline-grid;gap:2px;background:#131726;padding:6px;border-radius:10px;position:relative}
+.ll-cell{width:44px;height:44px;background:#1b2036;border-radius:4px;position:relative;display:flex;align-items:center;justify-content:center;font-size:1.3rem;cursor:pointer;user-select:none;overflow:hidden}
+.ll-cell:hover{background:#242b48}
+.ll-cell.ll-wall{background:#0b0d16;cursor:default}
+.ll-cell.ll-source{background:#3a1f1f}
+.ll-cell.ll-target{background:#1f3a24}
+.ll-cell.ll-target.ll-hit{background:#2fbf71}
+.ll-cell svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ll-controls{margin-top:14px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.ll-btn{padding:8px 18px;background:#1b2036;border:1px solid #30385c;border-radius:20px;color:#fff;cursor:pointer;font-size:.95rem}
+.ll-btn:hover{background:#242b48}
+.ll-btn.ll-active{background:#3d63ff;border-color:#3d63ff}
+#ll-win{color:#2fbf71;font-weight:700;margin-top:10px;min-height:1.4em}
+#ll-palette{margin:12px 0;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.ll-piece{width:44px;height:44px;background:#1b2036;border:2px solid #30385c;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:1.3rem}
+.ll-piece.ll-selected{border-color:#3d63ff;background:#242b48}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title" data-i18n="ll_title">Laser Logic Grid</div>
+  <div class="game-frame">
+    <div id="ll-wrap">
+      <div id="ll-stats">
+        <span id="ll-budget">Tiles left: 0</span>
+        <span id="ll-targets">Targets lit: 0/0</span>
+        <span id="ll-level">Level: 1</span>
+      </div>
+      <div id="ll-palette"></div>
+      <div id="ll-board"></div>
+      <div id="ll-win"></div>
+      <div id="ll-controls">
+        <button class="ll-btn" id="ll-clear" data-i18n="ll_clear">Clear Pieces</button>
+        <button class="ll-btn" id="ll-reset" data-i18n="ll_reset">Reset Level</button>
+        <button class="ll-btn" id="ll-next" data-i18n="ll_next">Next Level</button>
+      </div>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Pick a mirror or splitter piece from the palette, then click an empty grid cell to place it — click a placed piece again to rotate it. Route every laser beam from the red sources so it reaches a green target sensor. Light up all targets at once before you run out of tiles to win the level.</div>
+</div>
+<script>
+(function(){
+  const HS_KEY='laserlogicgrid_highscore';
+  const SIZE=7;
+  // piece types: 'mirror1' (/), 'mirror2' (\), 'splitter' (passes through + sends perpendicular)
+  let grid; // grid[r][c] = {type:'wall'|'source'|'target'|'empty', dir?, piece?:{type,rot}}
+  let budget=0, level=1, selectedPiece=null;
+
+  const boardEl=document.getElementById('ll-board');
+  const budgetEl=document.getElementById('ll-budget');
+  const targetsEl=document.getElementById('ll-targets');
+  const levelEl=document.getElementById('ll-level');
+  const winEl=document.getElementById('ll-win');
+  const paletteEl=document.getElementById('ll-palette');
+
+  function loadBest(){ return parseInt(localStorage.getItem(HS_KEY)||'0',10); }
+  function saveBestIfBetter(lv){
+    if(lv>loadBest()) localStorage.setItem(HS_KEY,String(lv));
+  }
+
+  // simple level generator: deterministic-ish by level with walls, 1-2 sources, 1-3 targets
+  function buildLevel(lv){
+    grid=Array.from({length:SIZE},()=>Array.from({length:SIZE},()=>({type:'empty',piece:null})));
+    const rand=mulberry32(lv*9173+42);
+    const numWalls=4+Math.min(lv,6);
+    for(let i=0;i<numWalls;i++){
+      const r=1+Math.floor(rand()*(SIZE-2)), c=1+Math.floor(rand()*(SIZE-2));
+      grid[r][c].type='wall';
+    }
+    // source on left edge pointing right
+    const sr=Math.floor(rand()*SIZE);
+    grid[sr][0]={type:'source',dir:'E',piece:null};
+    // second source for higher levels
+    if(lv>=3){
+      const sr2=Math.floor(rand()*SIZE);
+      grid[sr2][SIZE-1]={type:'source',dir:'W',piece:null};
+    }
+    // targets
+    const numTargets=lv>=3?2:1;
+    let placed=0,guard=0;
+    while(placed<numTargets&&guard<200){
+      guard++;
+      const r=Math.floor(rand()*SIZE), c=Math.floor(rand()*SIZE);
+      if(grid[r][c].type==='empty'){ grid[r][c]={type:'target',hit:false,piece:null}; placed++; }
+    }
+    budget=3+Math.min(lv+1,6);
+  }
+
+  function mulberry32(a){
+    return function(){
+      a|=0; a=a+0x6D2B79F5|0;
+      let t=Math.imul(a^a>>>15,1|a);
+      t=t+Math.imul(t^t>>>7,61|t)^t;
+      return ((t^t>>>14)>>>0)/4294967296;
+    };
+  }
+
+  const PIECE_TYPES=[
+    {type:'mirror1', icon:'/'},
+    {type:'mirror2', icon:'\\\\'},
+    {type:'splitter', icon:'✦'},
+  ];
+
+  function renderPalette(){
+    paletteEl.innerHTML='';
+    PIECE_TYPES.forEach(p=>{
+      const div=document.createElement('div');
+      div.className='ll-piece';
+      div.textContent=p.icon==='\\\\'?'\\':p.icon;
+      div.dataset.type=p.type;
+      if(selectedPiece===p.type) div.classList.add('ll-selected');
+      div.addEventListener('click',()=>{
+        selectedPiece=(selectedPiece===p.type)?null:p.type;
+        SFX.select();
+        renderPalette();
+      });
+      paletteEl.appendChild(div);
+    });
+  }
+
+  function placeOrRotate(r,c){
+    const cell=grid[r][c];
+    if(cell.type==='wall'||cell.type==='source')return;
+    if(cell.piece){
+      cell.piece.rot=(cell.piece.rot+1)%4;
+      SFX.click();
+    } else {
+      if(!selectedPiece)return;
+      if(budget<=0){ SFX.error(); return; }
+      cell.piece={type:selectedPiece, rot:0};
+      budget--;
+      SFX.click();
+    }
+    simulate();
+    render();
+  }
+
+  const DIRS={N:[-1,0],S:[1,0],E:[0,1],W:[0,-1]};
+  const OPP={N:'S',S:'N',E:'W',W:'E'};
+
+  function reflect(piece,dir){
+    // mirror1 '/' : N<->E, S<->W
+    // mirror2 '\\' : N<->W, S<->E
+    if(piece.type==='mirror1'){
+      const map={N:'E',E:'N',S:'W',W:'S'};
+      return [map[dir]];
+    }
+    if(piece.type==='mirror2'){
+      const map={N:'W',W:'N',S:'E',E:'S'};
+      return [map[dir]];
+    }
+    if(piece.type==='splitter'){
+      // passes straight through plus sends a perpendicular branch
+      const perp={N:['E','W'],S:['E','W'],E:['N','S'],W:['N','S']};
+      return [dir, ...perp[dir]];
+    }
+    return [dir];
+  }
+
+  function simulate(){
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(grid[r][c].type==='target') grid[r][c].hit=false;
+    }
+    const beamCells=new Set();
+    const visited=new Set();
+    let queue=[];
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(grid[r][c].type==='source') queue.push({r,c,dir:grid[r][c].dir});
+    }
+    let guard=0;
+    while(queue.length&&guard<2000){
+      guard++;
+      const {r,c,dir}=queue.shift();
+      const key=r+','+c+','+dir;
+      if(visited.has(key))continue;
+      visited.add(key);
+      const [dr,dc]=DIRS[dir];
+      const nr=r+dr, nc=c+dc;
+      if(nr<0||nr>=SIZE||nc<0||nc>=SIZE)continue;
+      const cell=grid[nr][nc];
+      if(cell.type==='wall')continue;
+      beamCells.add(nr+','+nc+'>'+dir);
+      if(cell.type==='target'){ cell.hit=true; continue; }
+      if(cell.piece){
+        const outs=reflect(cell.piece,dir);
+        outs.forEach(o=>queue.push({r:nr,c:nc,dir:o}));
+      } else {
+        queue.push({r:nr,c:nc,dir});
+      }
+    }
+    window._llBeamCells=beamCells;
+    updateStats();
+    checkWin();
+  }
+
+  function checkWin(){
+    let total=0, hit=0;
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(grid[r][c].type==='target'){ total++; if(grid[r][c].hit)hit++; }
+    }
+    if(total>0&&hit===total){
+      SFX.win();
+      saveBestIfBetter(level);
+      winEl.textContent=I18N.t('ll_win_msg','All targets lit! Level {lv} cleared.').replace('{lv}',level);
+    } else {
+      winEl.textContent='';
+    }
+  }
+
+  function updateStats(){
+    let total=0, hit=0;
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(grid[r][c].type==='target'){ total++; if(grid[r][c].hit)hit++; }
+    }
+    budgetEl.textContent=I18N.t('ll_budget_label','Tiles left: {n}').replace('{n}',budget);
+    targetsEl.textContent=I18N.t('ll_targets_label','Targets lit: {h}/{t}').replace('{h}',hit).replace('{t}',total);
+    levelEl.textContent=I18N.t('ll_level_label','Level: {lv}').replace('{lv}',level);
+  }
+
+  function pieceGlyph(p){
+    if(p.type==='mirror1')return '/';
+    if(p.type==='mirror2')return '\\';
+    return '✦';
+  }
+
+  function render(){
+    boardEl.style.gridTemplateColumns=`repeat(${SIZE}, 44px)`;
+    boardEl.innerHTML='';
+    const beamSet=window._llBeamCells||new Set();
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      const cell=grid[r][c];
+      const div=document.createElement('div');
+      div.className='ll-cell';
+      if(cell.type==='wall')div.classList.add('ll-wall');
+      if(cell.type==='source'){
+        div.classList.add('ll-source');
+        div.textContent='🔴';
+      } else if(cell.type==='target'){
+        div.classList.add('ll-target');
+        if(cell.hit)div.classList.add('ll-hit');
+        div.textContent=cell.hit?'🟢':'🎯';
+      } else if(cell.piece){
+        div.textContent=pieceGlyph(cell.piece);
+        div.style.color='#ffd34d';
+        div.style.transform=`rotate(${cell.piece.rot*90}deg)`;
+      } else {
+        let lit=false;
+        for(const d of ['N','S','E','W']) if(beamSet.has(r+','+c+'>'+d)) lit=true;
+        if(lit){ div.style.background='#2a1f3a'; div.textContent='·'; div.style.color='#ffd34d'; }
+      }
+      const R=r,C=c;
+      div.addEventListener('click',()=>placeOrRotate(R,C));
+      boardEl.appendChild(div);
+    }
+  }
+
+  function resetLevel(){
+    buildLevel(level);
+    selectedPiece=null;
+    winEl.textContent='';
+    window._llBeamCells=new Set();
+    simulate();
+    renderPalette();
+    render();
+  }
+
+  function nextLevel(){
+    level++;
+    SFX.levelup();
+    resetLevel();
+  }
+
+  document.getElementById('ll-clear').addEventListener('click',()=>{
+    SFX.select();
+    let removed=0;
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(grid[r][c].piece){ grid[r][c].piece=null; removed++; }
+    }
+    budget+=removed;
+    winEl.textContent='';
+    simulate();
+    render();
+  });
+  document.getElementById('ll-reset').addEventListener('click',()=>{ SFX.select(); resetLevel(); });
+  document.getElementById('ll-next').addEventListener('click',()=>{ nextLevel(); });
+
+  resetLevel();
+})();
+</script></body></html>
