@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Neon Defender - Multiport Games</title>
+<meta name="description" content="Play Neon Defender free online — aim a glowing central turret and shoot waves of enemies closing in from every direction on a circular arena.">
+<link rel="canonical" href="https://multiportgames.com/games/neondefender.html">
+<meta property="og:title" content="Neon Defender - Multiport Games">
+<meta property="og:description" content="Aim a glowing central turret and shoot waves of enemies closing in from every direction. Survive as the waves escalate!">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://multiportgames.com/games/neondefender.html">
+<meta property="og:image" content="https://multiportgames.com/thumbs/neondefender.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Neon Defender - Multiport Games">
+<meta name="twitter:description" content="Aim a glowing central turret and shoot waves of enemies closing in from every direction. Survive as the waves escalate!">
+<meta name="twitter:image" content="https://multiportgames.com/thumbs/neondefender.jpg">
+<meta name="theme-color" content="#05060f">
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="manifest" href="../manifest.json">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Defender","description":"Play Neon Defender free online instantly. Rotate and aim a fixed central turret to shoot waves of enemies approaching from all directions on a circular arena. Survive escalating waves of glowing neon foes for as long as you can. No download or signup required.","genre":"Arcade","url":"https://multiportgames.com/games/neondefender.html","applicationCategory":"GameApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+:root{--c1:#39ff14;--c2:#05060f}
+body{background:linear-gradient(160deg,var(--c1) 0%,var(--c2) 100%)}
+#board{background:rgba(0,0,0,.4);border-radius:16px;padding:14px;max-width:480px;margin:0 auto;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#hud{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;color:#eafff0;font-weight:800;font-size:.95rem;margin-bottom:8px}
+#hud span b{color:#39ff14}
+canvas{display:block;margin:0 auto;border-radius:10px;background:#000;touch-action:none;max-width:100%;box-shadow:inset 0 0 20px rgba(0,0,0,.7);cursor:crosshair}
+#msg{min-height:1.4em;color:#eafff0;font-weight:800;margin-top:6px;font-size:1rem}
+#actionBtn{margin-top:8px;padding:13px 32px;border:none;border-radius:26px;background:linear-gradient(135deg,#39ff14,#00c8ff);color:#04140a;font-weight:900;cursor:pointer;font-size:1.05rem;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#actionBtn:active{transform:scale(.96)}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../index.html" class="back-btn">&larr; <span data-i18n="back">Back</span></a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">🛰️ Neon Defender</div>
+  <div class="game-frame">
+    <div id="board">
+      <div id="hud">
+        <span data-i18n="hud_score">Score: <b id="scoreLabel">0</b></span>
+        <span data-i18n="hud_wave">Wave: <b id="waveLabel">1</b></span>
+        <span data-i18n="hud_hp">Core HP: <b id="hpLabel">100</b></span>
+        <span data-i18n="hud_best">Best: <b id="bestLabel">0</b></span>
+      </div>
+      <canvas id="c" width="440" height="440"></canvas>
+      <div id="msg"></div>
+      <button id="actionBtn" data-i18n="start_btn">Start</button>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Move your mouse or finger around the arena to aim the central turret, and click, tap, or press <b>Space</b> to fire. Enemies close in from every direction on the circular arena — shoot them before they reach the core in the center. Each wave brings more and faster enemies. Protect the core as long as you can!</div>
+</div>
+<script>
+(function(){
+const KEY="neondefender_highscore";
+let best=0;
+try{best=parseInt(localStorage.getItem(KEY)||"0",10)||0;}catch(e){best=0;}
+
+const c=document.getElementById("c"),ctx=c.getContext("2d");
+const W=c.width,H=c.height;
+const CX=W/2,CY=H/2,CORE_R=22,ARENA_R=Math.min(W,H)/2-14;
+const scoreLabel=document.getElementById("scoreLabel");
+const waveLabel=document.getElementById("waveLabel");
+const hpLabel=document.getElementById("hpLabel");
+const bestLabel=document.getElementById("bestLabel");
+const msg=document.getElementById("msg");
+const actionBtn=document.getElementById("actionBtn");
+bestLabel.textContent=best;
+
+let aim=0,score,wave,hp,enemies,bullets,state,spawnTimer,spawnInterval,waveEnemiesLeft,waveQuota,fireCooldown=0;
+let pointerDown=false;
+
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+
+function waveParams(w){
+  return {
+    quota: 6+w*3,
+    interval: Math.max(0.28, 1.1-w*0.07),
+    speed: 0.6+w*0.12,
+    hpPts: 8+Math.min(10,w)
+  };
+}
+
+function newGame(){
+  score=0;wave=1;hp=100;
+  enemies=[];bullets=[];
+  const p=waveParams(wave);
+  spawnInterval=p.interval;spawnTimer=0;waveEnemiesLeft=p.quota;waveQuota=p.quota;
+  state="play";
+  msg.textContent="";
+  actionBtn.textContent=I18N.t("restart_btn","Restart");
+  updateHud();
+}
+
+function updateHud(){
+  scoreLabel.textContent=score;
+  waveLabel.textContent=wave;
+  hpLabel.textContent=Math.max(0,Math.round(hp));
+  bestLabel.textContent=Math.max(best,score);
+}
+
+function nextWave(){
+  wave++;
+  const p=waveParams(wave);
+  spawnInterval=p.interval;waveEnemiesLeft=p.quota;waveQuota=p.quota;
+  SFX.levelup();
+  msg.textContent=I18N.t("wave_up","Wave {n} incoming!").replace("{n}",wave);
+  updateHud();
+}
+
+function endGame(){
+  state="gameover";
+  SFX.lose();
+  if(score>best){
+    best=score;
+    try{localStorage.setItem(KEY,String(best));}catch(e){}
+    msg.textContent=I18N.t("gameover_newbest","New best! Score: {n}").replace("{n}",score);
+  }else{
+    msg.textContent=I18N.t("gameover_msg","Core destroyed! Score: {n}").replace("{n}",score);
+  }
+  actionBtn.textContent=I18N.t("playagain_btn","Play Again");
+  updateHud();
+}
+
+function spawnEnemy(){
+  const ang=Math.random()*Math.PI*2;
+  const p=waveParams(wave);
+  enemies.push({
+    ang, r:ARENA_R, speed:p.speed*(0.85+Math.random()*0.3),
+    hp:p.hpPts, maxHp:p.hpPts, size:9+Math.random()*4
+  });
+}
+
+function fire(){
+  if(state!=="play"||fireCooldown>0)return;
+  bullets.push({x:CX+Math.cos(aim)*CORE_R,y:CY+Math.sin(aim)*CORE_R,vx:Math.cos(aim)*9,vy:Math.sin(aim)*9});
+  fireCooldown=8;
+  SFX.jump();
+}
+
+function update(dt){
+  if(state!=="play")return;
+  if(fireCooldown>0)fireCooldown--;
+
+  spawnTimer+=dt;
+  if(spawnTimer>=spawnInterval&&waveEnemiesLeft>0){
+    spawnTimer=0;
+    spawnEnemy();
+    waveEnemiesLeft--;
+  }
+
+  enemies.forEach(en=>{ en.r-=en.speed; });
+
+  bullets.forEach(b=>{ b.x+=b.vx; b.y+=b.vy; });
+  bullets=bullets.filter(b=>b.x>-20&&b.x<W+20&&b.y>-20&&b.y<H+20);
+
+  for(const b of bullets){
+    for(const en of enemies){
+      if(en.dead)continue;
+      const ex=CX+Math.cos(en.ang)*en.r, ey=CY+Math.sin(en.ang)*en.r;
+      const dx=b.x-ex,dy=b.y-ey;
+      if(dx*dx+dy*dy<(en.size+4)*(en.size+4)){
+        en.hp--;
+        b.hit=true;
+        SFX.hit();
+        if(en.hp<=0){
+          en.dead=true;
+          score+=10+wave;
+        }
+        break;
+      }
+    }
+  }
+  bullets=bullets.filter(b=>!b.hit);
+  enemies=enemies.filter(en=>!en.dead);
+
+  for(const en of enemies){
+    if(en.r<=CORE_R+en.size){
+      en.dead=true;
+      hp-=14;
+      SFX.hurt();
+      if(hp<=0){endGame();return;}
+    }
+  }
+  enemies=enemies.filter(en=>!en.dead);
+
+  if(waveEnemiesLeft<=0&&enemies.length===0){
+    nextWave();
+  }
+
+  updateHud();
+}
+
+function render(){
+  ctx.fillStyle="#000";
+  ctx.fillRect(0,0,W,H);
+
+  ctx.strokeStyle="rgba(57,255,20,.18)";
+  ctx.lineWidth=1;
+  ctx.beginPath();ctx.arc(CX,CY,ARENA_R,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.arc(CX,CY,ARENA_R*0.6,0,Math.PI*2);ctx.stroke();
+
+  // core
+  const coreGrad=ctx.createRadialGradient(CX,CY,2,CX,CY,CORE_R);
+  coreGrad.addColorStop(0,"#fff");
+  coreGrad.addColorStop(1,"#39ff14");
+  ctx.fillStyle=coreGrad;
+  ctx.beginPath();ctx.arc(CX,CY,CORE_R,0,Math.PI*2);ctx.fill();
+
+  // turret barrel
+  ctx.strokeStyle="#00c8ff";
+  ctx.lineWidth=5;
+  ctx.beginPath();
+  ctx.moveTo(CX,CY);
+  ctx.lineTo(CX+Math.cos(aim)*(CORE_R+16),CY+Math.sin(aim)*(CORE_R+16));
+  ctx.stroke();
+
+  // enemies
+  enemies.forEach(en=>{
+    const ex=CX+Math.cos(en.ang)*en.r, ey=CY+Math.sin(en.ang)*en.r;
+    const dmgRatio=en.hp/en.maxHp;
+    ctx.fillStyle=`rgba(255,${Math.round(60+dmgRatio*120)},${Math.round(60+dmgRatio*60)},0.9)`;
+    ctx.save();
+    ctx.shadowColor="#ff3b7a";
+    ctx.shadowBlur=10;
+    ctx.beginPath();ctx.arc(ex,ey,en.size,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  });
+
+  // bullets
+  ctx.fillStyle="#00c8ff";
+  bullets.forEach(b=>{
+    ctx.save();
+    ctx.shadowColor="#00c8ff";
+    ctx.shadowBlur=8;
+    ctx.beginPath();ctx.arc(b.x,b.y,3.5,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  });
+
+  if(state==="idle"){
+    ctx.fillStyle="rgba(0,0,0,.5)";
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#fff";
+    ctx.font="bold 18px sans-serif";
+    ctx.textAlign="center";
+    ctx.fillText(I18N.t("tap_to_start","Tap Start to begin"),W/2,H/2);
+  }
+  if(state==="gameover"){
+    ctx.fillStyle="rgba(0,0,0,.6)";
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#fff";
+    ctx.font="bold 20px sans-serif";
+    ctx.textAlign="center";
+    ctx.fillText(I18N.t("final_score","Final Score: {n}").replace("{n}",score),W/2,H/2-8);
+    ctx.font="13px sans-serif";
+    ctx.fillText(I18N.t("tap_to_retry","Tap Play Again to retry"),W/2,H/2+18);
+  }
+}
+
+let lastTs=0;
+function loop(ts){
+  const dt=Math.min(0.05,(ts-(lastTs||ts))/1000);
+  lastTs=ts;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+state="idle";
+
+function setAimFromClient(clientX,clientY){
+  const rect=c.getBoundingClientRect();
+  const x=(clientX-rect.left)*c.width/rect.width;
+  const y=(clientY-rect.top)*c.height/rect.height;
+  aim=Math.atan2(y-CY,x-CX);
+}
+
+actionBtn.addEventListener("click",()=>{ SFX.select(); newGame(); });
+
+c.addEventListener("mousemove",(e)=>{ setAimFromClient(e.clientX,e.clientY); });
+c.addEventListener("mousedown",(e)=>{ setAimFromClient(e.clientX,e.clientY); fire(); });
+
+c.addEventListener("touchstart",(e)=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  setAimFromClient(t.clientX,t.clientY);
+  fire();
+},{passive:false});
+c.addEventListener("touchmove",(e)=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  setAimFromClient(t.clientX,t.clientY);
+},{passive:false});
+
+document.addEventListener("keydown",(e)=>{
+  if(e.code==="Space"){ e.preventDefault(); fire(); }
+  if(e.code==="Enter"&&(state==="idle"||state==="gameover")){ newGame(); }
+});
+
+updateHud();
+render();
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
