@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Fire Bucket Relay</title><meta name="description" content="Play Fire Bucket Relay free online — catch falling water buckets and douse spreading fires across a burning building grid before the flames take over."><link rel="canonical" href="https://games.multiportllc.com/games/firebucketrelay"><meta property="og:title" content="Fire Bucket Relay - Multiport Games"><meta property="og:description" content="Play Fire Bucket Relay free online — catch falling water buckets and douse spreading fires across a burning building grid before the flames take over."><meta property="og:url" content="https://games.multiportllc.com/games/firebucketrelay"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Fire Bucket Relay - Multiport Games"><meta name="twitter:description" content="Play Fire Bucket Relay free online — catch falling water buckets and douse spreading fires across a burning building grid before the flames take over."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Fire Bucket Relay","description":"Play Fire Bucket Relay free online instantly. Move your catcher to grab falling water buckets, then tap the spreading fire patches on a burning building grid to douse them before the flames fill the whole building. No download or signup required.","genre":"Action","url":"https://games.multiportllc.com/games/firebucketrelay","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#1a0e0a}
+#c{background:#140a07;display:block;border-radius:8px;touch-action:manipulation}
+#ui{color:#ffcc33;font-size:1.1rem;font-weight:700;text-align:center;padding:8px}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">Fire Bucket Relay</div>
+  <div class="game-frame">
+    <div id="ui">Buckets: 0 | Fires Doused: 0 | Best: 0</div>
+    <canvas id="c" width="500" height="370"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Move your catcher with <b>Left/Right/A/D</b> (or drag) to catch falling water buckets. Once you're holding a bucket, <b>click/tap a burning window</b> on the building grid below to douse it. Fire spreads to nearby windows over time — don't let it fill the whole building!</div>
+</div>
+<script>
+const ID='firebucketrelay';
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const ui=document.getElementById('ui');
+const W=c.width,H=c.height;
+const COLS=5,ROWS=4;
+const catchZoneH=90;
+const cellW=W/COLS,cellH=(H-catchZoneH)/ROWS;
+const catcherY=catchZoneH-16;
+
+let doused=0,best=parseInt(localStorage.getItem(ID+'_highscore')||'0',10);
+let bucketCount=0;
+let started=false,gameOver=false;
+let catcherX=W/2,catcherW=70;
+let keys={left:false,right:false};
+let drops=[];
+let spawnTimer=0,spawnInterval=1100;
+let grid=[];
+let igniteTimer=0,igniteInterval=2600;
+let spreadTimer=0,spreadInterval=2200;
+let elapsed=0;
+let lastTime=null;
+
+function makeGrid(){
+  const g=[];
+  for(let r=0;r<ROWS;r++){
+    g.push([]);
+    for(let cc=0;cc<COLS;cc++)g[r].push(0); // 0 unburnt, 1 burning, 2 ash
+  }
+  return g;
+}
+
+function reset(){
+  doused=0;bucketCount=0;started=false;gameOver=false;
+  catcherX=W/2;drops=[];spawnTimer=0;spawnInterval=1100;
+  grid=makeGrid();igniteTimer=0;igniteInterval=2600;spreadTimer=0;spreadInterval=2200;
+  elapsed=0;lastTime=null;
+}
+reset();
+
+function startGame(){ if(!started){started=true;SFX.click();} }
+
+document.addEventListener('keydown',e=>{
+  if(['ArrowLeft','ArrowRight','a','A','d','D'].includes(e.key))e.preventDefault();
+  if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A'){startGame();keys.left=true;}
+  if(e.key==='ArrowRight'||e.key==='d'||e.key==='D'){startGame();keys.right=true;}
+  if(gameOver)reset();
+});
+document.addEventListener('keyup',e=>{
+  if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')keys.left=false;
+  if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')keys.right=false;
+});
+
+function pointerXY(e){
+  const rect=c.getBoundingClientRect();
+  const clientX=e.touches?e.touches[0].clientX:e.clientX;
+  const clientY=e.touches?e.touches[0].clientY:e.clientY;
+  return {x:(clientX-rect.left)*(W/rect.width),y:(clientY-rect.top)*(H/rect.height)};
+}
+
+let dragging=false;
+c.addEventListener('pointerdown',e=>{
+  startGame();
+  if(gameOver){reset();return;}
+  const p=pointerXY(e);
+  if(p.y<catchZoneH){
+    dragging=true;catcherX=p.x;
+  } else {
+    const col=Math.floor(p.x/cellW),row=Math.floor((p.y-catchZoneH)/cellH);
+    tryDouse(row,col);
+  }
+});
+c.addEventListener('pointermove',e=>{
+  if(!dragging)return;
+  const p=pointerXY(e);
+  catcherX=Math.max(catcherW/2,Math.min(W-catcherW/2,p.x));
+});
+window.addEventListener('pointerup',()=>{dragging=false;});
+
+function tryDouse(row,col){
+  if(row<0||row>=ROWS||col<0||col>=COLS)return;
+  if(grid[row][col]===1&&bucketCount>0){
+    grid[row][col]=2;
+    bucketCount--;
+    doused++;
+    if(doused>best){best=doused;localStorage.setItem(ID+'_highscore',String(best));}
+    SFX.success();
+  } else if(grid[row][col]===1){
+    SFX.error();
+  }
+}
+
+function spawnDrop(){
+  const x=30+Math.random()*(W-60);
+  drops.push({x,y:-10});
+}
+
+function igniteRandom(){
+  const candidates=[];
+  for(let r=0;r<ROWS;r++)for(let cc=0;cc<COLS;cc++)if(grid[r][cc]===0)candidates.push([r,cc]);
+  if(candidates.length===0)return;
+  const[r,cc]=candidates[Math.floor(Math.random()*candidates.length)];
+  grid[r][cc]=1;
+}
+
+function spreadFire(){
+  const toBurn=[];
+  for(let r=0;r<ROWS;r++)for(let cc=0;cc<COLS;cc++){
+    if(grid[r][cc]!==1)continue;
+    [[r-1,cc],[r+1,cc],[r,cc-1],[r,cc+1]].forEach(([nr,nc])=>{
+      if(nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&grid[nr][nc]===0&&Math.random()<0.6)toBurn.push([nr,nc]);
+    });
+  }
+  toBurn.forEach(([r,cc])=>{ if(grid[r][cc]===0)grid[r][cc]=1; });
+}
+
+function countBurning(){
+  let n=0;
+  for(let r=0;r<ROWS;r++)for(let cc=0;cc<COLS;cc++)if(grid[r][cc]===1)n++;
+  return n;
+}
+
+function update(dt){
+  if(!started||gameOver)return;
+  elapsed+=dt;
+  const speedMult=1+elapsed/25000;
+
+  if(keys.left)catcherX=Math.max(catcherW/2,catcherX-0.35*dt);
+  if(keys.right)catcherX=Math.min(W-catcherW/2,catcherX+0.35*dt);
+
+  spawnTimer+=dt;
+  const curSpawn=Math.max(500,spawnInterval-elapsed/40);
+  if(spawnTimer>=curSpawn){spawnTimer=0;spawnDrop();}
+
+  drops.forEach(d=>{d.y+=0.16*speedMult*dt;});
+  drops=drops.filter(d=>{
+    if(d.y>=catcherY-10&&d.y<=catcherY+14&&Math.abs(d.x-catcherX)<catcherW/2+8){
+      bucketCount++;SFX.coin();
+      return false;
+    }
+    return d.y<catchZoneH+20;
+  });
+
+  igniteTimer+=dt;
+  if(igniteTimer>=Math.max(900,igniteInterval-elapsed/30)){igniteTimer=0;igniteRandom();}
+
+  spreadTimer+=dt;
+  if(spreadTimer>=Math.max(900,spreadInterval-elapsed/25)){spreadTimer=0;spreadFire();}
+
+  if(countBurning()>=COLS*ROWS){
+    gameOver=true;SFX.lose();
+  }
+}
+
+function drawCatchZone(){
+  ctx.fillStyle='#0d0603';
+  ctx.fillRect(0,0,W,catchZoneH);
+  drops.forEach(d=>{
+    ctx.fillStyle='#4da6ff';
+    ctx.fillRect(d.x-7,d.y-8,14,12);
+    ctx.fillStyle='#bfe3ff';
+    ctx.fillRect(d.x-7,d.y-10,14,3);
+  });
+  ctx.fillStyle='#8c5a2b';
+  ctx.fillRect(catcherX-catcherW/2,catcherY,catcherW,14);
+  ctx.strokeStyle='rgba(255,204,51,0.2)';
+  ctx.beginPath();ctx.moveTo(0,catchZoneH);ctx.lineTo(W,catchZoneH);ctx.stroke();
+}
+
+function drawGrid(){
+  for(let r=0;r<ROWS;r++){
+    for(let cc=0;cc<COLS;cc++){
+      const x=cc*cellW,y=catchZoneH+r*cellH;
+      const v=grid[r][cc];
+      ctx.fillStyle=v===1?'#ff6b35':v===2?'#2a2018':'#3a2a1f';
+      ctx.fillRect(x+3,y+3,cellW-6,cellH-6);
+      if(v===1){
+        ctx.fillStyle='rgba(255,220,80,0.6)';
+        ctx.fillRect(x+cellW/2-6,y+cellH/2-10,12,16);
+      }
+    }
+  }
+}
+
+function draw(){
+  ctx.fillStyle='#140a07';
+  ctx.fillRect(0,0,W,H);
+  drawCatchZone();
+  drawGrid();
+
+  if(!started){
+    ctx.fillStyle='rgba(255,255,255,0.85)';
+    ctx.font='bold 20px Arial';
+    ctx.textAlign='center';
+    ctx.fillText(I18N.t('firebucketrelay_start_hint','Move to catch buckets, tap fires to douse'),W/2,H/2);
+  }
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.72)';
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#ff6b35';
+    ctx.font='bold 30px Arial';
+    ctx.textAlign='center';
+    ctx.fillText(I18N.t('game_over_title','GAME OVER'),W/2,H/2-16);
+    ctx.fillStyle='#fff';
+    ctx.font='17px Arial';
+    ctx.fillText(I18N.t('firebucketrelay_doused_label','Fires doused: {n}').replace('{n}',doused),W/2,H/2+18);
+    ctx.fillText(I18N.t('restart_hint_tap','Tap to play again'),W/2,H/2+44);
+  }
+
+  ui.textContent=I18N.t('firebucketrelay_ui','Buckets: {b} | Fires Doused: {d} | Best: {h}').replace('{b}',bucketCount).replace('{d}',doused).replace('{h}',best);
+}
+
+function loop(ts){
+  if(lastTime===null)lastTime=ts;
+  const dt=Math.min(ts-lastTime,48);
+  lastTime=ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>
