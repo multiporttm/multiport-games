@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Meteor Shield</title><meta name="description" content="Play Meteor Shield free online — Rotate your shield arc with Arrow Keys, A/D, or by dragging, to deflect meteors before they hit your space station's core. Survive the escalating waves!"><link rel="canonical" href="https://games.multiportllc.com/games/meteorshield"><meta property="og:title" content="Meteor Shield - Multiport Games"><meta property="og:description" content="Play Meteor Shield free online — Rotate your shield arc with Arrow Keys, A/D, or by dragging, to deflect meteors before they hit your space station's core. Survive the escalating waves!"><meta property="og:url" content="https://games.multiportllc.com/games/meteorshield"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Meteor Shield - Multiport Games"><meta name="twitter:description" content="Play Meteor Shield free online — Rotate your shield arc with Arrow Keys, A/D, or by dragging, to deflect meteors before they hit your space station's core. Survive the escalating waves!"><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Meteor Shield","description":"Play Meteor Shield free online instantly. Rotate your shield arc to deflect meteors before they hit your space station's core. Survive the escalating waves! No download or signup required.","genre":"Arcade","url":"https://games.multiportllc.com/games/meteorshield","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#060611}
+#c{background:radial-gradient(circle at 50% 50%,#0d1230,#030308 80%);display:block;border-radius:8px;touch-action:none}
+#hud{color:#8fd7ff;font-size:1.1rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:18px;flex-wrap:wrap}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title" data-i18n="title">Meteor Shield</div>
+  <div class="game-frame">
+    <div id="hud"><span>🌊 <b id="wave">1</b></span><span>⭐ <span data-i18n="score_label">Score</span>: <b id="score">0</b></span><span>🏆 <b id="hi">0</b></span><span>❤️ <b id="hp">100</b></span></div>
+    <canvas id="c" width="760" height="560"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Rotate your shield arc with <b>Arrow Keys</b>, <b>A / D</b>, or by <b>dragging</b>, to deflect meteors before they hit your space station's core. Deflected meteors score points. Survive the escalating waves!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=760,H=560,CX=W/2,CY=H/2;
+const CORE_R=34, SHIELD_R=70, SHIELD_ARC=0.95; // radians half-width
+let shieldAngle=-Math.PI/2;
+let hp=100,score=0,wave=1,hi=parseInt(localStorage.getItem('meteorshield_highscore')||'0',10);
+let gameOver=false,started=false,meteors=[],spawnTimer=0,waveTimer=0,particles=[];
+document.getElementById('hi').textContent=hi;
+
+function reset(){
+  hp=100;score=0;wave=1;gameOver=false;started=true;meteors=[];particles=[];spawnTimer=0;waveTimer=0;shieldAngle=-Math.PI/2;
+}
+
+function angDiff(a,b){let d=(a-b)%(Math.PI*2);if(d>Math.PI)d-=Math.PI*2;if(d<-Math.PI)d+=Math.PI*2;return d;}
+
+function spawnMeteor(){
+  const ang=Math.random()*Math.PI*2;
+  const speed=0.9+wave*0.08+Math.random()*0.4;
+  const dist=Math.max(W,H)*0.72;
+  meteors.push({
+    x:CX+Math.cos(ang)*dist, y:CY+Math.sin(ang)*dist,
+    ang, speed, r:10+Math.random()*10,
+    hitAng: (ang+Math.PI)%(Math.PI*2)
+  });
+}
+
+function explode(x,y,color){
+  for(let i=0;i<10;i++){
+    const a=Math.random()*Math.PI*2, sp=1+Math.random()*3;
+    particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:24,color});
+  }
+}
+
+let keyLeft=false,keyRight=false;
+document.addEventListener('keydown',e=>{
+  if(['ArrowLeft','a','A'].includes(e.key)){keyLeft=true;e.preventDefault();}
+  if(['ArrowRight','d','D'].includes(e.key)){keyRight=true;e.preventDefault();}
+  if(e.code==='Space'){e.preventDefault();if(!started||gameOver)reset();}
+});
+document.addEventListener('keyup',e=>{
+  if(['ArrowLeft','a','A'].includes(e.key))keyLeft=false;
+  if(['ArrowRight','d','D'].includes(e.key))keyRight=false;
+});
+
+function pointerToAngle(clientX,clientY){
+  const rect=c.getBoundingClientRect();
+  const x=(clientX-rect.left)*(W/rect.width)-CX;
+  const y=(clientY-rect.top)*(H/rect.height)-CY;
+  return Math.atan2(y,x);
+}
+let dragging=false;
+c.addEventListener('pointerdown',e=>{
+  if(!started||gameOver){reset();return;}
+  dragging=true;
+  shieldAngle=pointerToAngle(e.clientX,e.clientY);
+});
+c.addEventListener('pointermove',e=>{
+  if(dragging)shieldAngle=pointerToAngle(e.clientX,e.clientY);
+});
+window.addEventListener('pointerup',()=>{dragging=false;});
+c.addEventListener('touchstart',e=>{e.preventDefault();},{passive:false});
+
+function update(dt){
+  if(!started||gameOver)return;
+  if(!dragging){
+    if(keyLeft)shieldAngle-=0.045*dt;
+    if(keyRight)shieldAngle+=0.045*dt;
+  }
+
+  waveTimer+=dt;
+  const waveInterval=600;
+  if(waveTimer>=waveInterval){waveTimer=0;wave++;SFX.levelup();}
+
+  spawnTimer+=dt;
+  const interval=Math.max(18,55-wave*3);
+  if(spawnTimer>=interval){spawnTimer=0;spawnMeteor();}
+
+  meteors.forEach(m=>{
+    m.x-=Math.cos(m.ang)*m.speed*dt;
+    m.y-=Math.sin(m.ang)*m.speed*dt;
+  });
+
+  meteors=meteors.filter(m=>{
+    const dx=m.x-CX,dy=m.y-CY,dist=Math.hypot(dx,dy);
+    if(dist<=SHIELD_R+m.r && dist>=SHIELD_R-18){
+      const hitAngle=Math.atan2(dy,dx);
+      if(Math.abs(angDiff(hitAngle,shieldAngle))<SHIELD_ARC/2){
+        score+=10+wave;
+        explode(m.x,m.y,'#8fd7ff');
+        SFX.hit();
+        return false;
+      }
+    }
+    if(dist<=CORE_R+m.r){
+      hp-=18;
+      explode(m.x,m.y,'#ff6b6b');
+      SFX.hurt();
+      if(hp<=0){
+        hp=0;gameOver=true;SFX.lose();
+        if(score>hi){hi=score;localStorage.setItem('meteorshield_highscore',hi);}
+      }
+      return false;
+    }
+    return dist<Math.max(W,H);
+  });
+
+  particles=particles.filter(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;return p.life>0;});
+  if(score>hi)hi=score;
+}
+
+function drawStars(){
+  ctx.fillStyle='#ffffff22';
+  for(let i=0;i<70;i++){
+    const x=(i*53)%W, y=(i*97+((i*31)%40))%H;
+    ctx.fillRect(x,y,2,2);
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  drawStars();
+
+  // core
+  const coreGrad=ctx.createRadialGradient(CX,CY,2,CX,CY,CORE_R);
+  coreGrad.addColorStop(0,'#fff5d0');coreGrad.addColorStop(1,'#ff9d3c');
+  ctx.fillStyle=coreGrad;
+  ctx.beginPath();ctx.arc(CX,CY,CORE_R,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#ffd27a';ctx.lineWidth=3;ctx.stroke();
+
+  // shield arc
+  ctx.save();
+  ctx.lineWidth=14;
+  ctx.strokeStyle=dragging?'#baf0ff':'#4fd1ff';
+  ctx.shadowColor='#4fd1ff';ctx.shadowBlur=14;
+  ctx.beginPath();
+  ctx.arc(CX,CY,SHIELD_R,shieldAngle-SHIELD_ARC/2,shieldAngle+SHIELD_ARC/2);
+  ctx.stroke();
+  ctx.restore();
+
+  // meteors
+  meteors.forEach(m=>{
+    ctx.save();
+    ctx.translate(m.x,m.y);
+    const grad=ctx.createRadialGradient(0,0,1,0,0,m.r);
+    grad.addColorStop(0,'#cbb8a0');grad.addColorStop(1,'#6b4a33');
+    ctx.fillStyle=grad;
+    ctx.beginPath();ctx.arc(0,0,m.r,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  });
+
+  particles.forEach(p=>{
+    ctx.globalAlpha=Math.max(0,p.life/24);
+    ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;
+  });
+
+  if(!started){
+    ctx.fillStyle='#8fd7ffcc';ctx.font='bold 24px Arial';ctx.textAlign='center';
+    ctx.fillText(I18N.t('start_hint','Drag or use Arrow Keys to rotate — Tap / Space to start'),CX,CY-110);
+  }
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 34px Arial';ctx.textAlign='center';
+    ctx.fillText(I18N.t('game_over_title','GAME OVER'),CX,CY-10);
+    ctx.font='18px Arial';
+    ctx.fillText(I18N.t('restart_hint','Tap or Space to restart'),CX,CY+26);
+  }
+
+  document.getElementById('score').textContent=Math.floor(score);
+  document.getElementById('wave').textContent=wave;
+  document.getElementById('hi').textContent=Math.floor(hi);
+  document.getElementById('hp').textContent=Math.max(0,Math.floor(hp));
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

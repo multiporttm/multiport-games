@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Galaxy Patrol</title><meta name="description" content="Play Galaxy Patrol free online — Steer with Arrow Keys / WASD and fire with Space in this top-down space shooter. Dodge enemy fire, clear each patrol wave, and take down the boss!"><link rel="canonical" href="https://games.multiportllc.com/games/galaxypatrol"><meta property="og:title" content="Galaxy Patrol - Multiport Games"><meta property="og:description" content="Play Galaxy Patrol free online — Steer with Arrow Keys / WASD and fire with Space in this top-down space shooter. Dodge enemy fire, clear each patrol wave, and take down the boss!"><meta property="og:url" content="https://games.multiportllc.com/games/galaxypatrol"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Galaxy Patrol - Multiport Games"><meta name="twitter:description" content="Play Galaxy Patrol free online — Steer with Arrow Keys / WASD and fire with Space in this top-down space shooter. Dodge enemy fire, clear each patrol wave, and take down the boss!"><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Galaxy Patrol","description":"Play Galaxy Patrol free online instantly. Top-down space shooter — patrol a scrolling starfield, shoot waves of enemy ships, dodge their fire, and defeat the boss. No download or signup required.","genre":"Arcade","url":"https://games.multiportllc.com/games/galaxypatrol","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#060611}
+#c{background:#02020a;display:block;border-radius:8px;touch-action:none}
+#hud{color:#8fffb0;font-size:1.1rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:18px;flex-wrap:wrap}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title" data-i18n="title">Galaxy Patrol</div>
+  <div class="game-frame">
+    <div id="hud"><span>⭐ <span data-i18n="score_label">Score</span>: <b id="score">0</b></span><span>🏆 <b id="hi">0</b></span><span>🛡️ <b id="lives">3</b></span><span>🌊 <b id="wave">1</b></span></div>
+    <canvas id="c" width="700" height="560"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Steer with <b>Arrow Keys / WASD</b> and fire with <b>Space</b>. Dodge enemy fire, clear each patrol wave, and watch out for the boss every few waves!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=700,H=560;
+let score=0,lives=3,wave=1,hi=parseInt(localStorage.getItem('galaxypatrol_highscore')||'0',10);
+let gameOver=false,started=false,invuln=0;
+document.getElementById('hi').textContent=hi;
+
+const player={x:W/2,y:H-60,w:34,h:30};
+let bullets=[],enemyBullets=[],enemies=[],particles=[],stars=[];
+let fireTimer=0,waveTimer=0,spawnPending=[],boss=null;
+
+for(let i=0;i<60;i++)stars.push({x:Math.random()*W,y:Math.random()*H,s:Math.random()*2+1,sp:Math.random()*2+1});
+
+function reset(){
+  score=0;lives=3;wave=1;gameOver=false;started=true;invuln=0;
+  player.x=W/2;player.y=H-60;
+  bullets=[];enemyBullets=[];enemies=[];particles=[];boss=null;
+  fireTimer=0;waveTimer=0;
+  startWave();
+}
+
+function startWave(){
+  enemies=[];
+  if(wave%5===0){
+    boss={x:W/2,y:-60,w:90,h:60,hp:40+wave*4,vx:2,fireTimer:0,phase:0};
+  } else {
+    const rows=2+Math.min(3,Math.floor(wave/2));
+    const cols=5;
+    for(let r=0;r<rows;r++){
+      for(let col=0;col<cols;col++){
+        enemies.push({x:80+col*120,y:-60-r*60,baseY:60+r*60,w:28,h:22,vx:1.2+wave*0.1,t:col*10+r*5,fireTimer:60+Math.random()*60,alive:true});
+      }
+    }
+  }
+}
+
+const keys={};
+document.addEventListener('keydown',e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();
+  if(e.code==='Space'&&(!started||gameOver))reset();
+});
+document.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+c.addEventListener('pointerdown',()=>{if(!started||gameOver)reset();});
+c.addEventListener('touchstart',e=>{e.preventDefault();if(!started||gameOver)reset();},{passive:false});
+
+function explode(x,y,color,n){
+  for(let i=0;i<(n||10);i++){
+    const a=Math.random()*Math.PI*2, sp=1+Math.random()*3;
+    particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:22,color});
+  }
+}
+
+function rect(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+
+function update(dt){
+  if(!started||gameOver)return;
+  stars.forEach(s=>{s.y+=s.sp*dt;if(s.y>H){s.y=0;s.x=Math.random()*W;}});
+
+  if(keys['arrowleft']||keys['a'])player.x-=5*dt;
+  if(keys['arrowright']||keys['d'])player.x+=5*dt;
+  if(keys['arrowup']||keys['w'])player.y-=4*dt;
+  if(keys['arrowdown']||keys['s'])player.y+=4*dt;
+  player.x=Math.max(20,Math.min(W-20,player.x));
+  player.y=Math.max(40,Math.min(H-20,player.y));
+
+  fireTimer-=dt;
+  if(keys[' ']&&fireTimer<=0){
+    fireTimer=9;
+    bullets.push({x:player.x,y:player.y-16,vy:-8});
+    SFX.click();
+  }
+  if(invuln>0)invuln-=dt;
+
+  bullets=bullets.filter(b=>{b.y+=b.vy*dt;return b.y>-10;});
+  enemyBullets=enemyBullets.filter(b=>{b.y+=b.vy*dt;return b.y<H+10;});
+  particles=particles.filter(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;return p.life>0;});
+
+  if(boss){
+    if(boss.y<70)boss.y+=1.2*dt;
+    boss.x+=boss.vx*dt;
+    if(boss.x<60||boss.x>W-60)boss.vx*=-1;
+    boss.fireTimer-=dt;
+    if(boss.fireTimer<=0 && boss.y>=60){
+      boss.fireTimer=36;
+      for(let i=-2;i<=2;i++)enemyBullets.push({x:boss.x+i*18,y:boss.y+30,vy:4.5});
+      SFX.swoosh();
+    }
+  } else {
+    let anyAlive=false;
+    enemies.forEach(en=>{
+      if(!en.alive)return;
+      anyAlive=true;
+      en.t+=dt;
+      if(en.y<en.baseY)en.y+=1.5*dt; else en.y=en.baseY+Math.sin(en.t*0.05)*18;
+      en.x+=Math.sin(en.t*0.03)*1.2*dt;
+      en.fireTimer-=dt;
+      if(en.fireTimer<=0 && en.y>0){
+        en.fireTimer=90+Math.random()*60;
+        enemyBullets.push({x:en.x,y:en.y+14,vy:3.5});
+      }
+    });
+    if(!anyAlive){
+      wave++; startWave();
+    }
+  }
+
+  // player bullets vs enemies/boss
+  bullets=bullets.filter(b=>{
+    if(boss){
+      if(b.x>boss.x-boss.w/2&&b.x<boss.x+boss.w/2&&b.y>boss.y-boss.h/2&&b.y<boss.y+boss.h/2){
+        boss.hp--; SFX.hit();
+        if(boss.hp<=0){
+          score+=200; explode(boss.x,boss.y,'#ff9d3c',30); SFX.win();
+          boss=null; wave++; startWave();
+        }
+        return false;
+      }
+    } else {
+      for(const en of enemies){
+        if(!en.alive)continue;
+        if(b.x>en.x-en.w/2&&b.x<en.x+en.w/2&&b.y>en.y-en.h/2&&b.y<en.y+en.h/2){
+          en.alive=false; score+=15; explode(en.x,en.y,'#ff6b6b',10); SFX.hit();
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+
+  // enemy bullets vs player
+  if(invuln<=0){
+    for(let i=enemyBullets.length-1;i>=0;i--){
+      const b=enemyBullets[i];
+      if(Math.abs(b.x-player.x)<16 && Math.abs(b.y-player.y)<16){
+        enemyBullets.splice(i,1);
+        hitPlayer();
+        break;
+      }
+    }
+    if(boss && Math.abs(boss.x-player.x)<boss.w/2 && Math.abs(boss.y-player.y)<boss.h/2){
+      hitPlayer();
+    }
+    enemies.forEach(en=>{
+      if(en.alive && Math.abs(en.x-player.x)<20 && Math.abs(en.y-player.y)<18){
+        en.alive=false; hitPlayer();
+      }
+    });
+  }
+
+  if(score>hi)hi=score;
+}
+
+function hitPlayer(){
+  lives--; invuln=90; SFX.hurt(); explode(player.x,player.y,'#8fd7ff',14);
+  if(lives<=0){
+    lives=0; gameOver=true; SFX.lose();
+    if(score>hi){hi=score;localStorage.setItem('galaxypatrol_highscore',hi);}
+  }
+}
+
+function drawPlayer(){
+  if(invuln>0 && Math.floor(invuln/6)%2===0)return;
+  ctx.save();
+  ctx.translate(player.x,player.y);
+  ctx.fillStyle='#8fd7ff';
+  ctx.beginPath();
+  ctx.moveTo(0,-16);ctx.lineTo(14,14);ctx.lineTo(0,6);ctx.lineTo(-14,14);
+  ctx.closePath();ctx.fill();
+  ctx.restore();
+}
+function drawEnemy(en){
+  ctx.save();
+  ctx.translate(en.x,en.y);
+  ctx.fillStyle='#ff6b6b';
+  ctx.beginPath();
+  ctx.moveTo(0,10);ctx.lineTo(13,-10);ctx.lineTo(0,-2);ctx.lineTo(-13,-10);
+  ctx.closePath();ctx.fill();
+  ctx.restore();
+}
+function drawBoss(){
+  ctx.save();
+  ctx.translate(boss.x,boss.y);
+  ctx.fillStyle='#c974ff';
+  ctx.fillRect(-boss.w/2,-boss.h/2,boss.w,boss.h);
+  ctx.fillStyle='#ffd27a';
+  ctx.fillRect(-boss.w/2+8,-boss.h/2+8,boss.w-16,10);
+  ctx.restore();
+  // hp bar
+  ctx.fillStyle='#333';ctx.fillRect(W/2-80,10,160,10);
+  ctx.fillStyle='#c974ff';ctx.fillRect(W/2-80,10,160*Math.max(0,boss.hp/(40+wave*4)),10);
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#ffffff55';
+  stars.forEach(s=>ctx.fillRect(s.x,s.y,s.s,s.s));
+
+  enemies.forEach(en=>{if(en.alive)drawEnemy(en);});
+  if(boss)drawBoss();
+  bullets.forEach(b=>{ctx.fillStyle='#8fffb0';ctx.fillRect(b.x-2,b.y-8,4,8);});
+  enemyBullets.forEach(b=>{ctx.fillStyle='#ff9d3c';ctx.fillRect(b.x-2,b.y-6,4,6);});
+  particles.forEach(p=>{
+    ctx.globalAlpha=Math.max(0,p.life/22);
+    ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;
+  });
+  if(started && !gameOver)drawPlayer();
+
+  if(!started){
+    ctx.fillStyle='#8fffb0cc';ctx.font='bold 22px Arial';ctx.textAlign='center';
+    ctx.fillText(I18N.t('start_hint','Arrow Keys / WASD to fly, Space to fire & start'),W/2,H/2);
+  }
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 34px Arial';ctx.textAlign='center';
+    ctx.fillText(I18N.t('game_over_title','GAME OVER'),W/2,H/2-10);
+    ctx.font='18px Arial';
+    ctx.fillText(I18N.t('restart_hint','Tap or Space to restart'),W/2,H/2+26);
+  }
+
+  document.getElementById('score').textContent=Math.floor(score);
+  document.getElementById('hi').textContent=Math.floor(hi);
+  document.getElementById('lives').textContent=Math.max(0,lives);
+  document.getElementById('wave').textContent=wave;
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>
