@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Drift Canyon</title><meta name="description" content="Play Drift Canyon free online — steer through a winding canyon road and hold the drift button through curves to build your drift multiplier. Avoid the canyon walls and don't spin out!"><link rel="canonical" href="https://games.multiportllc.com/games/driftcanyon"><meta property="og:title" content="Drift Canyon - Multiport Games"><meta property="og:description" content="Play Drift Canyon free online — steer through a winding canyon road and hold the drift button through curves to build your drift multiplier. Avoid the canyon walls and don't spin out!"><meta property="og:url" content="https://games.multiportllc.com/games/driftcanyon"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Drift Canyon - Multiport Games"><meta name="twitter:description" content="Steer through a winding canyon road and hold the drift button through curves to build your drift multiplier. Avoid the canyon walls and don't spin out!"><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Drift Canyon","description":"Play Drift Canyon free online instantly. Steer through a winding canyon road, hold the drift key through curves to build a drift-angle score multiplier, and avoid smashing into the canyon walls or spinning out. No download or signup required.","genre":"Racing","url":"https://games.multiportllc.com/games/driftcanyon","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#140b08}
+#c{background:#2a1a12;display:block;border-radius:8px;touch-action:none}
+#hud{color:#ffb74d;font-size:1.05rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-family:system-ui,sans-serif}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">Drift Canyon</div>
+  <div class="game-frame">
+    <div id="hud"><span id="distLbl">🏁 <b id="dist">0</b>m</span><span id="multLbl">🔥 <b id="mult">x1.0</b></span><span id="livesLbl">❤️ <b id="lives">3</b></span><span id="hiLbl">🏆 <b id="hi">0</b></span></div>
+    <canvas id="c" width="400" height="620"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Use <b>← →</b> (or <b>A/D</b>) to steer through the winding canyon. Hold <b>Space</b> (or tap and hold the DRIFT button) while turning to drift — the longer you hold a clean drift, the higher your score multiplier climbs. Clip a canyon wall or hold a drift too long and you'll spin out, losing your multiplier and a life!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=400,H=620;
+const ID='driftcanyon';
+let hi=parseInt(localStorage.getItem(ID+'_highscore')||'0',10);
+document.getElementById('hi').textContent=hi;
+
+const ROAD_HALF=95;
+function centerAt(d){
+  return W/2 + 70*Math.sin(d*0.012) + 40*Math.sin(d*0.027+1.4) + 20*Math.sin(d*0.05+0.5);
+}
+
+let distance=0,score=0,lives=3,multiplier=1,driftTimer=0,heat=0,spinning=0,invuln=0,started=false,gameOver=false;
+let carX=W/2,carVX=0,carAngle=0;
+let leftKey=false,rightKey=false,driftKey=false;
+const CAR_W=26,CAR_H=44;
+
+function reset(){
+  distance=0;score=0;lives=3;multiplier=1;driftTimer=0;heat=0;spinning=0;invuln=60;
+  carX=W/2;carVX=0;carAngle=0;gameOver=false;started=true;
+}
+
+function crash(){
+  if(invuln>0)return;
+  SFX.hit();
+  lives--;
+  multiplier=1;driftTimer=0;heat=0;
+  invuln=90;
+  carVX*=-0.4;
+  carX=Math.max(ROAD_HALF*0.3,Math.min(W-ROAD_HALF*0.3,carX));
+  if(lives<=0){
+    gameOver=true;SFX.lose();
+    const finalScore=Math.floor(score);
+    if(finalScore>hi){hi=finalScore;localStorage.setItem(ID+'_highscore',hi);}
+  }
+}
+
+function spinout(){
+  SFX.fail();
+  spinning=70;
+  multiplier=1;driftTimer=0;heat=0;
+  lives--;
+  invuln=90;
+  if(lives<=0){
+    gameOver=true;SFX.lose();
+    const finalScore=Math.floor(score);
+    if(finalScore>hi){hi=finalScore;localStorage.setItem(ID+'_highscore',hi);}
+  }
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['arrowleft','arrowright',' '].includes(k))e.preventDefault();
+  if(k==='arrowleft'||k==='a')leftKey=true;
+  if(k==='arrowright'||k==='d')rightKey=true;
+  if(k===' ')driftKey=true;
+  if(!started||gameOver){ if(k===' '||k==='arrowleft'||k==='arrowright'||k==='a'||k==='d') reset(); }
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft'||k==='a')leftKey=false;
+  if(k==='arrowright'||k==='d')rightKey=false;
+  if(k===' ')driftKey=false;
+});
+
+const BTN={x:W-78,y:H-70,w:64,h:50};
+function inBtn(px,py){ return px>=BTN.x&&px<=BTN.x+BTN.w&&py>=BTN.y&&py<=BTN.y+BTN.h; }
+
+c.addEventListener('pointerdown',e=>{
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width), py=(e.clientY-r.top)*(H/r.height);
+  if(!started||gameOver){reset();return;}
+  if(inBtn(px,py)){driftKey=true;return;}
+  if(px<W/2)leftKey=true; else rightKey=true;
+});
+c.addEventListener('pointerup',e=>{
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width);
+  driftKey=false;leftKey=false;rightKey=false;
+});
+c.addEventListener('pointercancel',()=>{driftKey=false;leftKey=false;rightKey=false;});
+
+function update(dt){
+  if(!started||gameOver)return;
+  if(spinning>0){ spinning-=dt; carAngle+=0.5*dt; return; }
+
+  const steer=(rightKey?1:0)-(leftKey?1:0);
+  const accel=0.5;
+  carVX+=steer*accel*dt;
+  carVX*=Math.pow(0.9,dt);
+  carX+=carVX*dt;
+  carAngle=carVX*0.045;
+
+  if(invuln>0)invuln-=dt;
+
+  const speed=4.2+Math.min(distance/900,3.2);
+  distance+=speed*dt;
+
+  const turning=Math.abs(steer)>0;
+  if(driftKey && turning){
+    driftTimer+=dt;
+    heat+=dt*0.8;
+    multiplier=1+Math.min(driftTimer/90,4.5);
+    if(Math.random()<0.4)SFX.tick();
+  } else {
+    driftTimer=Math.max(0,driftTimer-dt*2);
+    heat=Math.max(0,heat-dt*1.2);
+    multiplier=1+Math.min(driftTimer/90,4.5);
+  }
+  if(heat>=140){ spinout(); return; }
+
+  score+=speed*dt*0.3*multiplier;
+
+  const cx=centerAt(distance+H-120);
+  const leftWall=cx-ROAD_HALF+CAR_W/2;
+  const rightWall=cx+ROAD_HALF-CAR_W/2;
+  if(carX<leftWall){carX=leftWall;crash();}
+  if(carX>rightWall){carX=rightWall;crash();}
+}
+
+function drawRoad(){
+  ctx.fillStyle='#1b100a';
+  ctx.fillRect(0,0,W,H);
+  for(let y=0;y<H;y+=4){
+    const d=distance+(H-y);
+    const cx=centerAt(d);
+    const grad=ctx.createLinearGradient(0,y,0,y+4);
+    const shade=0.5+0.5*Math.sin(d*0.05);
+    ctx.fillStyle=`rgb(${60+shade*20|0},${40+shade*15|0},${30+shade*10|0})`;
+    ctx.fillRect(0,y,cx-ROAD_HALF,4);
+    ctx.fillRect(cx+ROAD_HALF,y,W-(cx+ROAD_HALF),4);
+    ctx.fillStyle=((d|0)%40<20)?'#555':'#4a4a4a';
+    ctx.fillRect(cx-ROAD_HALF,y,ROAD_HALF*2,4);
+    if(((d|0)%30)<3){
+      ctx.fillStyle='#ffd54f';
+      ctx.fillRect(cx-2,y,4,4);
+    }
+  }
+}
+
+function drawCar(){
+  ctx.save();
+  ctx.translate(carX,H-120);
+  ctx.rotate(carAngle);
+  if(invuln>0 && Math.floor(invuln/4)%2===0){ctx.globalAlpha=0.4;}
+  ctx.fillStyle='#e94560';
+  ctx.fillRect(-CAR_W/2,-CAR_H/2,CAR_W,CAR_H);
+  ctx.fillStyle='#1a1a2e';
+  ctx.fillRect(-CAR_W/2+3,-CAR_H/2+6,CAR_W-6,12);
+  ctx.fillStyle='#ffd54f';
+  ctx.fillRect(-CAR_W/2+2,-CAR_H/2-2,6,4);
+  ctx.fillRect(CAR_W/2-8,-CAR_H/2-2,6,4);
+  if(driftKey && Math.abs(carVX)>1){
+    ctx.fillStyle='rgba(255,255,255,0.35)';
+    ctx.fillRect(-CAR_W/2-4,CAR_H/2-6,10,10);
+    ctx.fillRect(CAR_W/2-6,CAR_H/2-6,10,10);
+  }
+  ctx.restore();
+}
+
+function drawBtn(){
+  ctx.fillStyle=driftKey?'rgba(255,183,77,0.85)':'rgba(255,255,255,0.18)';
+  ctx.fillRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;
+  ctx.strokeRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(I18N.t('drift_btn','DRIFT'),BTN.x+BTN.w/2,BTN.y+BTN.h/2);
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  drawRoad();
+
+  if(!started){
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('title','DRIFT CANYON'),W/2,H/2-20);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('start_hint','Tap or press a key to start'),W/2,H/2+14);
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  drawCar();
+  drawBtn();
+
+  if(heat>60 && !gameOver){
+    ctx.fillStyle='rgba(255,60,60,'+Math.min(0.5,(heat-60)/160)+')';
+    ctx.fillRect(0,0,W,H);
+  }
+
+  document.getElementById('dist').textContent=Math.floor(distance/10);
+  document.getElementById('mult').textContent='x'+multiplier.toFixed(1);
+  document.getElementById('lives').textContent=Math.max(0,lives);
+  document.getElementById('hi').textContent=hi;
+
+  if(spinning>0){
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('spinout','SPIN OUT!'),W/2,H/2);
+  }
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 28px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('game_over_title','CRASHED OUT'),W/2,H/2-14);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('restart_hint','Tap or press a key to restart'),W/2,H/2+18);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Snow Drift Race</title><meta name="description" content="Play Snow Drift Race free online — a top-down snowmobile race on an icy winding track. Drift through low-friction curves, dodge rocks and ice patches, and chase your best lap time."><link rel="canonical" href="https://games.multiportllc.com/games/snowdriftrace"><meta property="og:title" content="Snow Drift Race - Multiport Games"><meta property="og:description" content="Play Snow Drift Race free online — a top-down snowmobile race on an icy winding track. Drift through low-friction curves, dodge rocks and ice patches, and chase your best lap time."><meta property="og:url" content="https://games.multiportllc.com/games/snowdriftrace"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Snow Drift Race - Multiport Games"><meta name="twitter:description" content="A top-down snowmobile race on an icy winding track. Drift through low-friction curves, dodge rocks and ice patches, and chase your best lap time."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Snow Drift Race","description":"Play Snow Drift Race free online instantly. Race a snowmobile down a top-down icy winding track with low-friction drift physics, dodge rocks and slippery ice patches, and try to set your best lap time. No download or signup required.","genre":"Racing","url":"https://games.multiportllc.com/games/snowdriftrace","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#0a1420}
+#c{background:#dceefc;display:block;border-radius:8px;touch-action:none}
+#hud{color:#80deea;font-size:1.05rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-family:system-ui,sans-serif}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">Snow Drift Race</div>
+  <div class="game-frame">
+    <div id="hud"><span>🏁 <b id="lap">1</b></span><span>⏱️ <b id="laptime">0.0</b>s</span><span>❤️ <b id="lives">3</b></span><span>🏆 <b id="hi">--</b></span></div>
+    <canvas id="c" width="400" height="620"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Use <b>← →</b> (or <b>A/D</b>) to steer the snowmobile down the icy, winding track. The snow is slippery — your sled drifts and slides, so steer early and smooth. Dodge the grey rocks (a hit costs a life) and watch out for pale ice patches that make control even looser. Finish laps to beat your best lap time!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=400,H=620;
+const ID='snowdriftrace';
+const ROAD_HALF=92;
+const LAP_LEN=1900;
+const CAR_W=24,CAR_H=42;
+
+function centerAt(d){
+  return W/2 + 65*Math.sin(d*0.011) + 35*Math.sin(d*0.026+1.1) + 18*Math.sin(d*0.047+0.6);
+}
+function hash(n){ return Math.abs(Math.sin(n*91.345)*10000)%1; }
+function getObstacle(slot){
+  const d=slot*150+40+hash(slot)*70;
+  const offsetFrac=hash(slot*3+1)*2-1;
+  const offset=offsetFrac*(ROAD_HALF-26);
+  const type=hash(slot*7+2)<0.45?'ice':'rock';
+  return {d,offset,type,slot};
+}
+function obstaclesNear(d){
+  const slot=Math.floor(d/150);
+  const list=[];
+  for(let s=slot-1;s<=slot+1;s++) list.push(getObstacle(s));
+  return list;
+}
+
+let distance=0,lives=3,lapNum=1,lapStart=0,elapsed=0,bestLap=null,iceSlip=0;
+let carX=W/2,carVX=0,carAngle=0,invuln=0,started=false,gameOver=false;
+let leftKey=false,rightKey=false;
+let hitObstacles={};
+
+let hi=parseInt(localStorage.getItem(ID+'_highscore')||'0',10);
+document.getElementById('hi').textContent=hi?((hi/1000).toFixed(2)+'s'):'--';
+
+function reset(){
+  distance=0;lives=3;lapNum=1;lapStart=0;elapsed=0;iceSlip=0;
+  carX=W/2;carVX=0;carAngle=0;invuln=60;gameOver=false;started=true;hitObstacles={};
+}
+
+function crash(){
+  if(invuln>0)return;
+  SFX.hit();
+  lives--;
+  invuln=90;
+  carVX*=-0.3;
+  carX=Math.max(ROAD_HALF*0.3,Math.min(W-ROAD_HALF*0.3,carX));
+  if(lives<=0){
+    gameOver=true;SFX.lose();
+  }
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['arrowleft','arrowright'].includes(k))e.preventDefault();
+  if(!started||gameOver){ if(['arrowleft','arrowright','a','d',' '].includes(k)) reset(); return; }
+  if(k==='arrowleft'||k==='a')leftKey=true;
+  if(k==='arrowright'||k==='d')rightKey=true;
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft'||k==='a')leftKey=false;
+  if(k==='arrowright'||k==='d')rightKey=false;
+});
+
+c.addEventListener('pointerdown',e=>{
+  if(!started||gameOver){reset();return;}
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width);
+  if(px<W/2)leftKey=true; else rightKey=true;
+});
+c.addEventListener('pointerup',()=>{leftKey=false;rightKey=false;});
+c.addEventListener('pointercancel',()=>{leftKey=false;rightKey=false;});
+
+function completeLap(){
+  const lapTime=elapsed-lapStart;
+  lapStart=elapsed;
+  lapNum++;
+  if(!bestLap||lapTime<bestLap){
+    bestLap=lapTime;hi=Math.floor(lapTime);
+    localStorage.setItem(ID+'_highscore',hi);
+    SFX.success();
+  } else {
+    SFX.point();
+  }
+  hitObstacles={};
+}
+
+function update(dt){
+  if(!started||gameOver)return;
+  elapsed+=dt*16.6667;
+
+  const steer=(rightKey?1:0)-(leftKey?1:0);
+  const slip=1+iceSlip;
+  carVX+=steer*0.38*dt*slip;
+  carVX*=Math.pow(iceSlip>0?0.985:0.965,dt);
+  carX+=carVX*dt;
+  carAngle=carVX*0.05;
+  if(iceSlip>0)iceSlip=Math.max(0,iceSlip-0.01*dt);
+
+  if(invuln>0)invuln-=dt;
+
+  const speed=4.6+Math.min(lapNum*0.35,3.5);
+  distance+=speed*dt;
+
+  if(Math.floor(distance/LAP_LEN)+1>lapNum){ completeLap(); }
+
+  const rowD=distance+H-120;
+  const cx=centerAt(rowD);
+  const leftWall=cx-ROAD_HALF+CAR_W/2;
+  const rightWall=cx+ROAD_HALF-CAR_W/2;
+  if(carX<leftWall){carX=leftWall;crash();}
+  if(carX>rightWall){carX=rightWall;crash();}
+
+  obstaclesNear(rowD).forEach(o=>{
+    if(Math.abs(o.d-rowD)<6){
+      const ox=centerAt(o.d)+o.offset;
+      if(Math.abs(carX-ox)<22 && !hitObstacles[o.slot]){
+        hitObstacles[o.slot]=true;
+        if(o.type==='rock'){ crash(); }
+        else { iceSlip=1.6; SFX.swoosh(); }
+      }
+    }
+  });
+}
+
+function drawSnow(){
+  ctx.fillStyle='#eaf6ff';
+  ctx.fillRect(0,0,W,H);
+  for(let y=0;y<H;y+=4){
+    const d=distance+(H-y);
+    const cx=centerAt(d);
+    ctx.fillStyle=((d|0)%60<30)?'#cfe9f7':'#bfe0f0';
+    ctx.fillRect(0,y,cx-ROAD_HALF,4);
+    ctx.fillRect(cx+ROAD_HALF,y,W-(cx+ROAD_HALF),4);
+    ctx.fillStyle=((d|0)%26<13)?'#e8f1f7':'#dfeaf2';
+    ctx.fillRect(cx-ROAD_HALF,y,ROAD_HALF*2,4);
+    if(((d|0)%20)<2){
+      ctx.fillStyle='#9ecbe0';
+      ctx.fillRect(cx-ROAD_HALF+4,y,3,4);
+      ctx.fillRect(cx+ROAD_HALF-7,y,3,4);
+    }
+  }
+  obstaclesNear(distance+H).forEach(o=>{
+    const y=H-(o.d-distance);
+    if(y<-20||y>H+20)return;
+    const ox=centerAt(o.d)+o.offset;
+    if(o.type==='rock'){
+      ctx.fillStyle='#78848f';
+      ctx.beginPath();ctx.arc(ox,y,13,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#5a646c';
+      ctx.beginPath();ctx.arc(ox-4,y-3,5,0,Math.PI*2);ctx.fill();
+    } else {
+      ctx.fillStyle='rgba(180,230,255,0.75)';
+      ctx.beginPath();ctx.ellipse(ox,y,20,11,0,0,Math.PI*2);ctx.fill();
+    }
+  });
+}
+
+function drawCar(){
+  ctx.save();
+  ctx.translate(carX,H-120);
+  ctx.rotate(carAngle);
+  if(invuln>0 && Math.floor(invuln/4)%2===0){ctx.globalAlpha=0.4;}
+  ctx.fillStyle='#ff7043';
+  ctx.fillRect(-CAR_W/2,-CAR_H/2,CAR_W,CAR_H);
+  ctx.fillStyle='#1a1a2e';
+  ctx.fillRect(-CAR_W/2+3,-CAR_H/2+6,CAR_W-6,10);
+  ctx.fillStyle='#eceff1';
+  ctx.fillRect(-CAR_W/2-3,CAR_H/2-10,CAR_W+6,6);
+  if(iceSlip>0){
+    ctx.fillStyle='rgba(255,255,255,0.5)';
+    ctx.fillRect(-CAR_W/2-6,CAR_H/2-4,8,8);
+    ctx.fillRect(CAR_W/2-2,CAR_H/2-4,8,8);
+  }
+  ctx.restore();
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  drawSnow();
+
+  if(!started){
+    ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('title','SNOW DRIFT RACE'),W/2,H/2-20);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('start_hint','Tap or press a key to start'),W/2,H/2+14);
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  drawCar();
+
+  document.getElementById('lap').textContent=lapNum;
+  document.getElementById('laptime').textContent=((elapsed-lapStart)/1000).toFixed(1);
+  document.getElementById('lives').textContent=Math.max(0,lives);
+  document.getElementById('hi').textContent=hi?((hi/1000).toFixed(2)+'s'):'--';
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 26px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('game_over_title','WIPED OUT'),W/2,H/2-14);
+    ctx.font='15px system-ui';
+    ctx.fillText(I18N.t('restart_hint','Tap or press a key to restart'),W/2,H/2+18);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>
