@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Hovercraft Sprint</title><meta name="description" content="Play Hovercraft Sprint free online — pilot a drifting hovercraft through a twisting top-down track, grabbing boost pads and threading narrow passages to post your best lap time."><link rel="canonical" href="https://games.multiportllc.com/games/hovercraftsprint"><meta property="og:title" content="Hovercraft Sprint - Multiport Games"><meta property="og:description" content="Pilot a drifting hovercraft through a twisting top-down track, grabbing boost pads and threading narrow passages to post your best lap time."><meta property="og:url" content="https://games.multiportllc.com/games/hovercraftsprint"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Hovercraft Sprint - Multiport Games"><meta name="twitter:description" content="Pilot a drifting hovercraft through a twisting top-down track, grabbing boost pads and threading narrow passages to post your best lap time."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Hovercraft Sprint","description":"Play Hovercraft Sprint free online instantly. Pilot a hovercraft with drifting, skating physics around a top-down track, grabbing boost pads and threading narrow passages, and chasing the best lap time. No download or signup required.","genre":"Racing","url":"https://games.multiportllc.com/games/hovercraftsprint","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#0a0e1a}
+#c{background:#121a2e;display:block;border-radius:8px;touch-action:none}
+#hud{color:#b388ff;font-size:1.05rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-family:system-ui,sans-serif}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">Hovercraft Sprint</div>
+  <div class="game-frame">
+    <div id="hud"><span id="lapLbl">🏁 <b id="lap">1</b>/3</span><span id="timeLbl">⏱ <b id="time">0.0</b>s</span><span id="bestLapLbl">⚡ <b id="bestlap">--</b></span><span id="hiLbl">🏆 <b id="hi">--</b></span></div>
+    <canvas id="c" width="400" height="620"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Use <b>↑</b> to thrust and <b>← →</b> to turn — your hovercraft skates and drifts, so ease off early for tight corners. Fly over glowing boost pads for a speed burst, and thread the narrow passages without clipping the walls. Complete 3 laps to set your best lap time!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=400,H=620;
+const ID='hovercraftsprint';
+let hi=parseFloat(localStorage.getItem(ID+'_highscore')||'0');
+document.getElementById('hi').textContent=hi>0?hi.toFixed(1)+'s':'--';
+
+const TOTAL_LAPS=3;
+
+// Track as a closed loop of waypoints (top-down), with per-segment half-width.
+const trackPts=[
+  {x:200,y:80,hw:60},
+  {x:320,y:110,hw:55},
+  {x:350,y:220,hw:36},
+  {x:300,y:320,hw:50},
+  {x:340,y:420,hw:55},
+  {x:260,y:520,hw:60},
+  {x:130,y:520,hw:55},
+  {x:60,y:420,hw:40},
+  {x:90,y:300,hw:34},
+  {x:60,y:180,hw:50},
+  {x:120,y:90,hw:55},
+];
+const N=trackPts.length;
+
+function segInfo(i){
+  const a=trackPts[i],b=trackPts[(i+1)%N];
+  return {a,b,dx:b.x-a.x,dy:b.y-a.y};
+}
+
+function closestTrackInfo(px,py){
+  let best=null,bestD=Infinity,bestProg=0;
+  for(let i=0;i<N;i++){
+    const {a,dx,dy}=segInfo(i);
+    const len2=dx*dx+dy*dy;
+    let t=((px-a.x)*dx+(py-a.y)*dy)/len2;
+    t=Math.max(0,Math.min(1,t));
+    const cx=a.x+dx*t,cy=a.y+dy*t;
+    const d=Math.hypot(px-cx,py-cy);
+    if(d<bestD){
+      bestD=d;best={cx,cy,hw:a.hw+(trackPts[(i+1)%N].hw-a.hw)*t};
+      bestProg=i+t;
+    }
+  }
+  return {dist:bestD,center:best,prog:bestProg};
+}
+
+let boosts=[{prog:1.5,active:true},{prog:4.5,active:true},{prog:8.2,active:true}];
+
+let lap=1,lapTime=0,bestLap=0,started=false,gameOver=false,finished=false;
+let hx=trackPts[0].x,hy=trackPts[0].y-10,hvx=0,hvy=0,heading=-Math.PI/2;
+let boostTimer=0,crashed=0,invuln=0,lastProg=0,prevLap=0;
+let upKey=false,leftKey=false,rightKey=false;
+
+function reset(){
+  lap=1;lapTime=0;started=true;gameOver=false;finished=false;invuln=60;
+  hx=trackPts[0].x;hy=trackPts[0].y-10;hvx=0;hvy=0;heading=-Math.PI/2;
+  boostTimer=0;crashed=0;lastProg=0;prevLap=0;
+  boosts.forEach(b=>b.active=true);
+}
+
+function crashHover(){
+  if(invuln>0)return;
+  SFX.hit();
+  crashed=30;
+  hvx*=0.2;hvy*=0.2;
+  invuln=60;
+}
+
+function lapComplete(){
+  if(lapTime>0 && (bestLap===0||lapTime<bestLap)){bestLap=lapTime;}
+  if(lap>=TOTAL_LAPS){
+    finished=true;gameOver=true;SFX.win();
+    if(hi===0||bestLap<hi){hi=bestLap;localStorage.setItem(ID+'_highscore',hi.toFixed(2));}
+  } else {
+    lap++;SFX.point();
+    lapTime=0;
+  }
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['arrowleft','arrowright','arrowup',' '].includes(k))e.preventDefault();
+  if(k==='arrowup'||k==='w')upKey=true;
+  if(k==='arrowleft'||k==='a')leftKey=true;
+  if(k==='arrowright'||k==='d')rightKey=true;
+  if(!started||gameOver){ if(['arrowup','arrowleft','arrowright','w','a','d',' '].includes(k)) reset(); }
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowup'||k==='w')upKey=false;
+  if(k==='arrowleft'||k==='a')leftKey=false;
+  if(k==='arrowright'||k==='d')rightKey=false;
+});
+
+const BTN={x:W-78,y:H-70,w:64,h:50};
+function inBtn(px,py){ return px>=BTN.x&&px<=BTN.x+BTN.w&&py>=BTN.y&&py<=BTN.y+BTN.h; }
+
+c.addEventListener('pointerdown',e=>{
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width), py=(e.clientY-r.top)*(H/r.height);
+  if(!started||gameOver){reset();return;}
+  if(inBtn(px,py)){upKey=true;return;}
+  if(px<W/2)leftKey=true; else rightKey=true;
+});
+c.addEventListener('pointerup',()=>{upKey=false;leftKey=false;rightKey=false;});
+c.addEventListener('pointercancel',()=>{upKey=false;leftKey=false;rightKey=false;});
+
+function update(dt){
+  if(!started||gameOver)return;
+  lapTime+=dt/60;
+  if(invuln>0)invuln-=dt;
+  if(crashed>0){crashed-=dt;return;}
+
+  const steer=(rightKey?1:0)-(leftKey?1:0);
+  heading+=steer*0.045*dt;
+
+  const boostMul=boostTimer>0?1.9:1;
+  if(boostTimer>0)boostTimer-=dt;
+
+  if(upKey){
+    hvx+=Math.cos(heading)*0.3*dt*boostMul;
+    hvy+=Math.sin(heading)*0.3*dt*boostMul;
+  }
+  hvx*=Math.pow(0.985,dt);
+  hvy*=Math.pow(0.985,dt);
+  const sp=Math.hypot(hvx,hvy);
+  if(sp>7.5){hvx*=7.5/sp;hvy*=7.5/sp;}
+
+  hx+=hvx*dt;hy+=hvy*dt;
+
+  const info=closestTrackInfo(hx,hy);
+  if(info.dist>info.center.hw-10){
+    const nx=hx-info.center.cx,ny=hy-info.center.cy;
+    const nlen=Math.hypot(nx,ny)||1;
+    hx=info.center.cx+nx/nlen*(info.center.hw-10);
+    hy=info.center.cy+ny/nlen*(info.center.hw-10);
+    hvx*=-0.3;hvy*=-0.3;
+    if(sp>2)crashHover();
+  }
+
+  let prog=info.prog;
+  let diff=prog-lastProg;
+  if(diff<-N/2)diff+=N;
+  if(diff>N/2)diff-=N;
+  lastProg=lastProg+diff;
+  if(diff>0 && lastProg>=N){
+    lastProg-=N;
+    lapComplete();
+  }
+
+  for(const b of boosts){
+    if(!b.active)continue;
+    let d=Math.abs(lastProg-b.prog);
+    if(d<0.25){
+      b.active=false;
+      boostTimer=90;
+      SFX.powerup();
+    }
+  }
+}
+
+function drawTrack(){
+  ctx.fillStyle='#0c1020';
+  ctx.fillRect(0,0,W,H);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.strokeStyle='#2a3350';
+  for(let i=0;i<N;i++){
+    const {a,b}=segInfo(i);
+    ctx.lineWidth=a.hw*2;
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  }
+  ctx.strokeStyle='#394a73';
+  ctx.setLineDash([10,10]);
+  ctx.lineWidth=2;
+  for(let i=0;i<N;i++){
+    const {a,b}=segInfo(i);
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  for(const b of boosts){
+    if(!b.active)continue;
+    const i=Math.floor(b.prog)%N,t=b.prog-Math.floor(b.prog);
+    const {a,dx,dy}=segInfo(i);
+    const px=a.x+dx*t,py=a.y+dy*t;
+    ctx.fillStyle='rgba(179,136,255,0.8)';
+    ctx.beginPath();ctx.arc(px,py,12,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+  }
+
+  const start=trackPts[0];
+  ctx.fillStyle='#ffca28';
+  ctx.fillRect(start.x-start.hw,start.y-3,start.hw*2,6);
+}
+
+function drawHover(){
+  ctx.save();
+  ctx.translate(hx,hy);
+  ctx.rotate(heading+Math.PI/2);
+  if(invuln>0 && Math.floor(invuln/4)%2===0){ctx.globalAlpha=0.4;}
+  ctx.fillStyle=boostTimer>0?'#ff80ab':'#7c4dff';
+  ctx.beginPath();
+  ctx.moveTo(0,-14);ctx.lineTo(10,10);ctx.lineTo(-10,10);
+  ctx.closePath();ctx.fill();
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(0,-2,4,0,Math.PI*2);ctx.fill();
+  if(upKey){
+    ctx.fillStyle='rgba(255,255,255,0.5)';
+    ctx.beginPath();ctx.moveTo(-6,10);ctx.lineTo(6,10);ctx.lineTo(0,22);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBtn(){
+  ctx.fillStyle=upKey?'rgba(179,136,255,0.85)':'rgba(255,255,255,0.18)';
+  ctx.fillRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;
+  ctx.strokeRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(I18N.t('thrust_btn','THRUST'),BTN.x+BTN.w/2,BTN.y+BTN.h/2);
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  drawTrack();
+
+  if(!started){
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('title','HOVERCRAFT SPRINT'),W/2,H/2-20);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('start_hint','Tap or press a key to start'),W/2,H/2+14);
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  drawHover();
+  drawBtn();
+
+  document.getElementById('lap').textContent=Math.min(lap,TOTAL_LAPS);
+  document.getElementById('time').textContent=lapTime.toFixed(1);
+  document.getElementById('bestlap').textContent=bestLap>0?bestLap.toFixed(1)+'s':'--';
+  document.getElementById('hi').textContent=hi>0?hi.toFixed(1)+'s':'--';
+
+  if(crashed>0){
+    ctx.fillStyle='#fff';ctx.font='bold 18px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('crash_label','BUMP!'),W/2,60);
+  }
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 26px system-ui';ctx.textAlign='center';
+    ctx.fillText(finished?I18N.t('finish_title','RACE COMPLETE!'):I18N.t('game_over_title','RACE OVER'),W/2,H/2-20);
+    ctx.font='18px system-ui';
+    ctx.fillText(I18N.t('best_lap_label','Best Lap: ')+(bestLap>0?bestLap.toFixed(1)+'s':'--'),W/2,H/2+10);
+    ctx.font='15px system-ui';
+    ctx.fillText(I18N.t('restart_hint','Tap or press a key to restart'),W/2,H/2+38);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Jet Ski Wave Racer</title><meta name="description" content="Play Jet Ski Wave Racer free online — race a jet ski across choppy water, timing jumps over waves and wakes, weaving around buoys and rival racers to post the best lap time."><link rel="canonical" href="https://games.multiportllc.com/games/jetskiwaveracer"><meta property="og:title" content="Jet Ski Wave Racer - Multiport Games"><meta property="og:description" content="Race a jet ski across choppy water, timing jumps over waves and wakes, weaving around buoys and rival racers to post the best lap time."><meta property="og:url" content="https://games.multiportllc.com/games/jetskiwaveracer"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Jet Ski Wave Racer - Multiport Games"><meta name="twitter:description" content="Race a jet ski across choppy water, timing jumps over waves and wakes, weaving around buoys and rival racers to post the best lap time."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Jet Ski Wave Racer","description":"Play Jet Ski Wave Racer free online instantly. Race a jet ski down a choppy water course, timing jumps over waves and wakes to avoid losing speed, weaving around buoys and rival racers, and chasing the best lap time. No download or signup required.","genre":"Racing","url":"https://games.multiportllc.com/games/jetskiwaveracer","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#021b2b}
+#c{background:#0a3a5c;display:block;border-radius:8px;touch-action:none}
+#hud{color:#8fe3ff;font-size:1.05rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-family:system-ui,sans-serif}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">Jet Ski Wave Racer</div>
+  <div class="game-frame">
+    <div id="hud"><span id="lapLbl">🏁 <b id="lap">1</b>/3</span><span id="timeLbl">⏱ <b id="time">0.0</b>s</span><span id="speedLbl">💨 <b id="speed">0</b></span><span id="hiLbl">🏆 <b id="hi">--</b></span></div>
+    <canvas id="c" width="400" height="620"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Use <b>← →</b> (or <b>A/D</b>) to weave your jet ski left and right around buoys and rival racers. Press <b>Space</b> (or tap the JUMP button) just as you reach a wave crest to hop it cleanly — mistime it and you'll smack down and lose speed. Complete 3 laps as fast as you can to set a best time!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=400,H=620;
+const ID='jetskiwaveracer';
+let hi=parseFloat(localStorage.getItem(ID+'_highscore')||'0');
+document.getElementById('hi').textContent=hi>0?hi.toFixed(1)+'s':'--';
+
+const LANE_HALF=100;
+const TOTAL_LAPS=3;
+const LAP_DIST=1600;
+
+function laneCenterAt(d){
+  return W/2 + 60*Math.sin(d*0.01) + 30*Math.sin(d*0.023+1.1);
+}
+
+let distance=0,lap=1,elapsed=0,speed=0,started=false,gameOver=false,finished=false;
+let skiX=W/2,skiVX=0,skiAngle=0;
+let airborne=0,wobble=0,crashed=0,invuln=0;
+let leftKey=false,rightKey=false,jumpKey=false,jumpPressed=false;
+const SKI_W=24,SKI_H=40;
+
+let buoys=[],rivals=[];
+function seedCourse(){
+  buoys=[];rivals=[];
+  for(let i=0;i<40;i++){
+    const d=200+i*140+Math.random()*40;
+    const side=Math.random()<0.5?-1:1;
+    buoys.push({d,x:laneCenterAt(d)+side*(LANE_HALF*0.65)});
+  }
+  for(let i=0;i<4;i++){
+    rivals.push({d:300+i*500,x:laneCenterAt(300+i*500),vx:0,phase:Math.random()*10});
+  }
+}
+
+function waveHeightAt(d){
+  return 0.5+0.5*Math.sin(d*0.045);
+}
+
+function reset(){
+  distance=0;lap=1;elapsed=0;speed=0;started=true;gameOver=false;finished=false;
+  skiX=W/2;skiVX=0;skiAngle=0;airborne=0;wobble=0;crashed=0;invuln=60;
+  seedCourse();
+}
+
+function crash(){
+  if(invuln>0)return;
+  SFX.hit();
+  crashed=40;
+  speed*=0.3;
+  invuln=80;
+}
+
+function finishRace(){
+  finished=true;gameOver=true;
+  SFX.win();
+  if(hi===0||elapsed<hi){hi=elapsed;localStorage.setItem(ID+'_highscore',hi.toFixed(2));}
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['arrowleft','arrowright',' '].includes(k))e.preventDefault();
+  if(k==='arrowleft'||k==='a')leftKey=true;
+  if(k==='arrowright'||k==='d')rightKey=true;
+  if(k===' '&&!jumpKey){jumpKey=true;jumpPressed=true;}
+  if(!started||gameOver){ if(k===' '||k==='arrowleft'||k==='arrowright'||k==='a'||k==='d') reset(); }
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft'||k==='a')leftKey=false;
+  if(k==='arrowright'||k==='d')rightKey=false;
+  if(k===' ')jumpKey=false;
+});
+
+const BTN={x:W-78,y:H-70,w:64,h:50};
+function inBtn(px,py){ return px>=BTN.x&&px<=BTN.x+BTN.w&&py>=BTN.y&&py<=BTN.y+BTN.h; }
+
+c.addEventListener('pointerdown',e=>{
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width), py=(e.clientY-r.top)*(H/r.height);
+  if(!started||gameOver){reset();return;}
+  if(inBtn(px,py)){ if(!jumpKey){jumpKey=true;jumpPressed=true;} return; }
+  if(px<W/2)leftKey=true; else rightKey=true;
+});
+c.addEventListener('pointerup',()=>{jumpKey=false;leftKey=false;rightKey=false;});
+c.addEventListener('pointercancel',()=>{jumpKey=false;leftKey=false;rightKey=false;});
+
+function update(dt){
+  if(!started||gameOver)return;
+  elapsed+=dt/60;
+
+  if(crashed>0){ crashed-=dt; skiAngle=Math.sin(crashed*0.5)*0.3; return; }
+  if(invuln>0)invuln-=dt;
+
+  const steer=(rightKey?1:0)-(leftKey?1:0);
+  skiVX+=steer*0.55*dt;
+  skiVX*=Math.pow(0.88,dt);
+  skiX+=skiVX*dt;
+  skiAngle=skiVX*0.04;
+
+  speed=Math.min(6.5,speed+0.06*dt);
+  const wH=waveHeightAt(distance+H-120);
+  const onCrest=wH>0.82;
+
+  if(airborne>0){
+    airborne-=dt;
+    if(airborne<=0){
+      wobble=0;
+    }
+  } else if(onCrest && jumpPressed){
+    airborne=14;
+    SFX.jump();
+  } else if(onCrest){
+    speed=Math.max(2.5,speed-0.09*dt);
+    if(Math.random()<0.05)SFX.swoosh();
+  }
+  jumpPressed=false;
+
+  distance+=speed*dt*6;
+  if(distance>=LAP_DIST){
+    distance-=LAP_DIST;
+    if(lap>=TOTAL_LAPS){ finishRace(); return; }
+    lap++;
+    SFX.point();
+  }
+
+  const cx=laneCenterAt(distance+H-120);
+  const leftWall=cx-LANE_HALF+SKI_W/2;
+  const rightWall=cx+LANE_HALF-SKI_W/2;
+  if(skiX<leftWall){skiX=leftWall;skiVX*=-0.3;}
+  if(skiX>rightWall){skiX=rightWall;skiVX*=-0.3;}
+
+  if(airborne<=0){
+    for(const b of buoys){
+      const screenD=b.d-distance;
+      if(screenD>-30&&screenD<40&&Math.abs(b.x-skiX)<22){ crash(); }
+    }
+    for(const rv of rivals){
+      const screenD=rv.d-distance;
+      if(screenD>-30&&screenD<40&&Math.abs(rv.x-skiX)<26){ crash(); }
+    }
+  }
+  for(const rv of rivals){
+    rv.phase+=dt*0.05;
+    rv.x=laneCenterAt(rv.d)+Math.sin(rv.phase)*40;
+    rv.d+=speed*dt*5.4;
+    if(rv.d-distance>LAP_DIST)rv.d-=LAP_DIST;
+  }
+}
+
+function drawWater(){
+  ctx.fillStyle='#07314d';
+  ctx.fillRect(0,0,W,H);
+  for(let y=0;y<H;y+=4){
+    const d=distance+(H-y);
+    const cx=laneCenterAt(d);
+    const wH=waveHeightAt(d);
+    ctx.fillStyle=`rgb(${10+wH*20|0},${50+wH*60|0},${80+wH*80|0})`;
+    ctx.fillRect(0,y,W,4);
+    ctx.fillStyle=wH>0.8?'rgba(255,255,255,0.5)':'rgba(255,255,255,0.12)';
+    ctx.fillRect(cx-LANE_HALF,y,LANE_HALF*2,2);
+  }
+}
+
+function drawBuoys(){
+  for(const b of buoys){
+    const sy=H-120-(b.d-distance);
+    if(sy<-20||sy>H+20)continue;
+    ctx.fillStyle='#ff5252';
+    ctx.beginPath();ctx.arc(b.x,sy,9,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff';ctx.fillRect(b.x-2,sy-14,4,10);
+  }
+}
+
+function drawRivals(){
+  for(const rv of rivals){
+    const sy=H-120-(rv.d-distance);
+    if(sy<-30||sy>H+30)continue;
+    ctx.save();
+    ctx.translate(rv.x,sy);
+    ctx.fillStyle='#ffca28';
+    ctx.fillRect(-SKI_W/2,-SKI_H/2,SKI_W,SKI_H);
+    ctx.fillStyle='#1a1a2e';
+    ctx.fillRect(-SKI_W/2+3,-SKI_H/2+6,SKI_W-6,10);
+    ctx.restore();
+  }
+}
+
+function drawSki(){
+  ctx.save();
+  const bob=airborne>0?-18*Math.sin(Math.min(1,airborne/14)*Math.PI):0;
+  ctx.translate(skiX,H-120+bob);
+  ctx.rotate(skiAngle);
+  if(invuln>0 && Math.floor(invuln/4)%2===0){ctx.globalAlpha=0.4;}
+  if(airborne>0)ctx.scale(1.08,1.08);
+  ctx.fillStyle='#29b6f6';
+  ctx.fillRect(-SKI_W/2,-SKI_H/2,SKI_W,SKI_H);
+  ctx.fillStyle='#0d47a1';
+  ctx.fillRect(-SKI_W/2+3,-SKI_H/2+6,SKI_W-6,12);
+  ctx.fillStyle='#fff';
+  ctx.fillRect(-3,-SKI_H/2-2,6,6);
+  if(airborne<=0 && speed>2){
+    ctx.fillStyle='rgba(255,255,255,0.4)';
+    ctx.fillRect(-SKI_W/2-4,SKI_H/2-4,10,8);
+    ctx.fillRect(SKI_W/2-6,SKI_H/2-4,10,8);
+  }
+  ctx.restore();
+}
+
+function drawBtn(){
+  ctx.fillStyle=jumpKey?'rgba(143,227,255,0.85)':'rgba(255,255,255,0.18)';
+  ctx.fillRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;
+  ctx.strokeRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(I18N.t('jump_btn','JUMP'),BTN.x+BTN.w/2,BTN.y+BTN.h/2);
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  drawWater();
+
+  if(!started){
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('title','JET SKI WAVE RACER'),W/2,H/2-20);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('start_hint','Tap or press a key to start'),W/2,H/2+14);
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  drawBuoys();
+  drawRivals();
+  drawSki();
+  drawBtn();
+
+  document.getElementById('lap').textContent=Math.min(lap,TOTAL_LAPS);
+  document.getElementById('time').textContent=elapsed.toFixed(1);
+  document.getElementById('speed').textContent=Math.round(speed*40);
+  document.getElementById('hi').textContent=hi>0?hi.toFixed(1)+'s':'--';
+
+  if(crashed>0){
+    ctx.fillStyle='#fff';ctx.font='bold 20px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('splash','SPLASH!'),W/2,H/2);
+  }
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 26px system-ui';ctx.textAlign='center';
+    ctx.fillText(finished?I18N.t('finish_title','RACE COMPLETE!'):I18N.t('game_over_title','WIPEOUT'),W/2,H/2-20);
+    ctx.font='18px system-ui';
+    ctx.fillText(I18N.t('final_time','Time: ')+elapsed.toFixed(1)+'s',W/2,H/2+10);
+    ctx.font='15px system-ui';
+    ctx.fillText(I18N.t('restart_hint','Tap or press a key to restart'),W/2,H/2+38);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

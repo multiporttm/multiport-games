@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>BMX Trick Course</title><meta name="description" content="Play BMX Trick Course free online — race a BMX bike over a ramp-filled course, launching off jumps to spin and flip for bonus points, then stick the landing to keep your speed."><link rel="canonical" href="https://games.multiportllc.com/games/bmxtrickcourse"><meta property="og:title" content="BMX Trick Course - Multiport Games"><meta property="og:description" content="Race a BMX bike over a ramp-filled course, launching off jumps to spin and flip for bonus points, then stick the landing to keep your speed."><meta property="og:url" content="https://games.multiportllc.com/games/bmxtrickcourse"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="BMX Trick Course - Multiport Games"><meta name="twitter:description" content="Race a BMX bike over a ramp-filled course, launching off jumps to spin and flip for bonus points, then stick the landing to keep your speed."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"BMX Trick Course","description":"Play BMX Trick Course free online instantly. Race a BMX bike across a side-view ramp course, timing jumps and performing mid-air spins and flips for bonus points, landing cleanly to keep your speed, and racing to the finish. No download or signup required.","genre":"Racing","url":"https://games.multiportllc.com/games/bmxtrickcourse","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#1a1004}
+#c{background:#3a2a14;display:block;border-radius:8px;touch-action:none}
+#hud{color:#ffca28;font-size:1.05rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-family:system-ui,sans-serif}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">BMX Trick Course</div>
+  <div class="game-frame">
+    <div id="hud"><span id="distLbl">🏁 <b id="dist">0</b>m</span><span id="scoreLbl">⭐ <b id="score">0</b></span><span id="livesLbl">❤️ <b id="lives">3</b></span><span id="hiLbl">🏆 <b id="hi">0</b></span></div>
+    <canvas id="c" width="400" height="620"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Your bike rides automatically — press <b>↑</b> (or tap the GAS button) to pedal faster toward the next ramp. While airborne, press <b>← →</b> to spin and <b>↓</b> to flip — chain tricks for bonus points! Hold <b>↓</b> right before landing to level out, or you'll crash. Reach the finish with points to spare!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=400,H=620;
+const ID='bmxtrickcourse';
+let hi=parseInt(localStorage.getItem(ID+'_highscore')||'0',10);
+document.getElementById('hi').textContent=hi;
+
+const GROUND_Y=460;
+const FINISH_DIST=3200;
+
+let distance=0,score=0,lives=3,started=false,gameOver=false,finished=false;
+let bikeX=90,bikeY=GROUND_Y,bikeVY=0,speed=3.2,gas=false;
+let airborne=false,spin=0,flip=0,spinVel=0,flipVel=0,trickCombo=0,invuln=0;
+let leftKey=false,rightKey=false,downKey=false,upKey=false;
+const BIKE_W=34,BIKE_H=26;
+
+let ramps=[],obstacles=[];
+function seedCourse(){
+  ramps=[];obstacles=[];
+  for(let i=0;i<14;i++){
+    const d=400+i*220+Math.random()*40;
+    ramps.push({d,w:60,landedScored:false});
+  }
+  for(let i=0;i<10;i++){
+    const d=550+i*300+Math.random()*60;
+    obstacles.push({d,hit:false});
+  }
+}
+
+function rampAt(d){
+  for(const r of ramps){ if(d>r.d-r.w/2 && d<r.d+r.w/2) return r; }
+  return null;
+}
+
+function reset(){
+  distance=0;score=0;lives=3;started=true;gameOver=false;finished=false;invuln=60;
+  bikeY=GROUND_Y;bikeVY=0;speed=3.2;airborne=false;spin=0;flip=0;spinVel=0;flipVel=0;trickCombo=0;
+  seedCourse();
+}
+
+function crashBike(){
+  if(invuln>0)return;
+  SFX.hit();
+  lives--;
+  speed=Math.max(1.5,speed*0.4);
+  trickCombo=0;spin=0;flip=0;spinVel=0;flipVel=0;
+  invuln=80;
+  if(lives<=0){
+    gameOver=true;SFX.lose();
+    if(score>hi){hi=score;localStorage.setItem(ID+'_highscore',hi);}
+  }
+}
+
+function finishRace(){
+  finished=true;gameOver=true;SFX.win();
+  if(score>hi){hi=score;localStorage.setItem(ID+'_highscore',hi);}
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['arrowleft','arrowright','arrowup','arrowdown',' '].includes(k))e.preventDefault();
+  if(k==='arrowleft')leftKey=true;
+  if(k==='arrowright')rightKey=true;
+  if(k==='arrowdown')downKey=true;
+  if(k==='arrowup'||k===' ')upKey=true;
+  if(!started||gameOver){ reset(); }
+  if(airborne){
+    if(k==='arrowleft'&&spinVel>=0){spinVel-=0.012;SFX.tick();}
+    if(k==='arrowright'&&spinVel<=0){spinVel+=0.012;SFX.tick();}
+    if(k==='arrowdown'){flipVel+=0.012;SFX.tick();}
+  }
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft')leftKey=false;
+  if(k==='arrowright')rightKey=false;
+  if(k==='arrowdown')downKey=false;
+  if(k==='arrowup'||k===' ')upKey=false;
+});
+
+const BTN={x:W-78,y:H-70,w:64,h:50};
+function inBtn(px,py){ return px>=BTN.x&&px<=BTN.x+BTN.w&&py>=BTN.y&&py<=BTN.y+BTN.h; }
+
+c.addEventListener('pointerdown',e=>{
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width), py=(e.clientY-r.top)*(H/r.height);
+  if(!started||gameOver){reset();return;}
+  if(inBtn(px,py)){ upKey=true; return; }
+  if(airborne){
+    if(px<W/2){spinVel-=0.012;SFX.tick();}
+    else {spinVel+=0.012;SFX.tick();}
+    flipVel+=0.008;
+  }
+});
+c.addEventListener('pointerup',()=>{upKey=false;});
+c.addEventListener('pointercancel',()=>{upKey=false;});
+
+function update(dt){
+  if(!started||gameOver)return;
+  if(invuln>0)invuln-=dt;
+
+  if(upKey)speed=Math.min(8.5,speed+0.04*dt);
+  else speed=Math.max(2.2,speed-0.01*dt);
+
+  distance+=speed*dt*3;
+  if(distance>=FINISH_DIST){ finishRace(); return; }
+
+  const ramp=rampAt(distance+BIKE_W/2);
+  if(!airborne && ramp){
+    bikeVY=-9.5;
+    airborne=true;
+    spin=0;flip=0;spinVel=0;flipVel=0;trickCombo=0;
+    SFX.jump();
+  }
+
+  if(airborne){
+    bikeVY+=0.42*dt;
+    bikeY+=bikeVY*dt;
+    spin+=spinVel*dt*10;
+    flip+=flipVel*dt*10;
+    spinVel*=Math.pow(0.985,dt);
+    flipVel*=Math.pow(0.985,dt);
+    if(Math.abs(spinVel)>0.002||Math.abs(flipVel)>0.002)trickCombo+=dt*0.5;
+
+    if(bikeY>=GROUND_Y){
+      bikeY=GROUND_Y;
+      const normSpin=((spin%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
+      const normFlip=((flip%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
+      const cleanSpin=normSpin<0.5||normSpin>Math.PI*2-0.5;
+      const cleanFlip=normFlip<0.5||normFlip>Math.PI*2-0.5;
+      if(cleanSpin && cleanFlip){
+        if(trickCombo>3){
+          const pts=Math.floor(trickCombo*12);
+          score+=pts;
+          SFX.success();
+        }
+        bikeVY=0;airborne=false;spin=0;flip=0;spinVel=0;flipVel=0;
+      } else {
+        crashBike();
+        bikeVY=0;airborne=false;spin=0;flip=0;spinVel=0;flipVel=0;
+      }
+      trickCombo=0;
+    }
+  }
+
+  for(const o of obstacles){
+    if(o.hit)continue;
+    const screenD=o.d-distance;
+    if(screenD>-20&&screenD<30 && !airborne){
+      o.hit=true;
+      crashBike();
+    }
+  }
+
+  score+=speed*dt*0.08;
+}
+
+function drawGround(){
+  ctx.fillStyle='#2a1c0a';
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#4a3318';
+  ctx.fillRect(0,GROUND_Y+BIKE_H/2,W,H-(GROUND_Y+BIKE_H/2));
+  ctx.fillStyle='#5a4020';
+  for(let i=0;i<W;i+=20){
+    const d=distance+i-bikeX;
+    if(((d|0)%40)<20)ctx.fillRect(i,GROUND_Y+BIKE_H/2,20,6);
+  }
+}
+
+function drawRamps(){
+  for(const r of ramps){
+    const sx=bikeX+(r.d-distance);
+    if(sx<-60||sx>W+60)continue;
+    ctx.fillStyle='#8d6e3a';
+    ctx.beginPath();
+    ctx.moveTo(sx-r.w/2,GROUND_Y+BIKE_H/2);
+    ctx.lineTo(sx+r.w/2,GROUND_Y+BIKE_H/2);
+    ctx.lineTo(sx+r.w/2,GROUND_Y+BIKE_H/2-34);
+    ctx.closePath();ctx.fill();
+  }
+}
+
+function drawObstacles(){
+  for(const o of obstacles){
+    const sx=bikeX+(o.d-distance);
+    if(sx<-30||sx>W+30)continue;
+    ctx.fillStyle=o.hit?'#555':'#8e3a3a';
+    ctx.fillRect(sx-10,GROUND_Y+BIKE_H/2-20,20,20);
+  }
+}
+
+function drawBike(){
+  ctx.save();
+  ctx.translate(bikeX,bikeY);
+  if(airborne)ctx.rotate(spin*0.3+flip);
+  if(invuln>0 && Math.floor(invuln/4)%2===0){ctx.globalAlpha=0.4;}
+  ctx.fillStyle='#e94560';
+  ctx.fillRect(-BIKE_W/2,-BIKE_H/2,BIKE_W,BIKE_H);
+  ctx.fillStyle='#222';
+  ctx.beginPath();ctx.arc(-BIKE_W/2+4,BIKE_H/2-2,7,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(BIKE_W/2-4,BIKE_H/2-2,7,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ffca28';
+  ctx.fillRect(-4,-BIKE_H/2-6,8,6);
+  ctx.restore();
+}
+
+function drawBtn(){
+  ctx.fillStyle=upKey?'rgba(255,202,40,0.85)':'rgba(255,255,255,0.18)';
+  ctx.fillRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;
+  ctx.strokeRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(I18N.t('gas_btn','GAS'),BTN.x+BTN.w/2,BTN.y+BTN.h/2);
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  drawGround();
+
+  if(!started){
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('title','BMX TRICK COURSE'),W/2,H/2-20);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('start_hint','Tap or press a key to start'),W/2,H/2+14);
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  drawRamps();
+  drawObstacles();
+  drawBike();
+  drawBtn();
+
+  if(airborne && trickCombo>0.5){
+    ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('combo_label','TRICK!'),bikeX,bikeY-40);
+  }
+
+  document.getElementById('dist').textContent=Math.floor(distance/10);
+  document.getElementById('score').textContent=Math.floor(score);
+  document.getElementById('lives').textContent=Math.max(0,lives);
+  document.getElementById('hi').textContent=hi;
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 26px system-ui';ctx.textAlign='center';
+    ctx.fillText(finished?I18N.t('finish_title','FINISHED!'):I18N.t('game_over_title','WIPED OUT'),W/2,H/2-14);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('final_score','Score: ')+Math.floor(score),W/2,H/2+14);
+    ctx.font='15px system-ui';
+    ctx.fillText(I18N.t('restart_hint','Tap or press a key to restart'),W/2,H/2+40);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

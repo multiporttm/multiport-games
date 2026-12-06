@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Monster Truck Derby</title><meta name="description" content="Play Monster Truck Derby free online — smash across rugged terrain in a monster truck, crushing cars and barrels, clearing huge jumps without flipping, and racing against the clock."><link rel="canonical" href="https://games.multiportllc.com/games/monstertruckderby"><meta property="og:title" content="Monster Truck Derby - Multiport Games"><meta property="og:description" content="Smash across rugged terrain in a monster truck, crushing cars and barrels, clearing huge jumps without flipping, and racing against the clock."><meta property="og:url" content="https://games.multiportllc.com/games/monstertruckderby"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Monster Truck Derby - Multiport Games"><meta name="twitter:description" content="Smash across rugged terrain in a monster truck, crushing cars and barrels, clearing huge jumps without flipping, and racing against the clock."><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Monster Truck Derby","description":"Play Monster Truck Derby free online instantly. Drive a side-view monster truck across a rugged obstacle course, crushing cars and barrels, managing momentum on big jumps to avoid flipping over, and racing against the clock. No download or signup required.","genre":"Racing","url":"https://games.multiportllc.com/games/monstertruckderby","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#1c1408}
+#c{background:#4a3a20;display:block;border-radius:8px;touch-action:none}
+#hud{color:#ff8a65;font-size:1.05rem;font-weight:700;text-align:center;padding:8px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-family:system-ui,sans-serif}
+#hud span b{color:#fff}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title">Monster Truck Derby</div>
+  <div class="game-frame">
+    <div id="hud"><span id="timeLbl">⏱ <b id="time">60</b>s</span><span id="scoreLbl">💥 <b id="score">0</b></span><span id="distLbl">🏁 <b id="dist">0</b>m</span><span id="hiLbl">🏆 <b id="hi">0</b></span></div>
+    <canvas id="c" width="400" height="620"></canvas>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Press <b>→</b> (or tap the GAS button) to floor it, <b>←</b> to ease off. Smash through cars and barrels for points, but ease off before big jumps or you'll tip too far and flip — tap <b>←</b> mid-air to level out and land safely. Cover as much ground as you can before the clock runs out!</div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const W=400,H=620;
+const ID='monstertruckderby';
+let hi=parseInt(localStorage.getItem(ID+'_highscore')||'0',10);
+document.getElementById('hi').textContent=hi;
+
+const GROUND_Y=460;
+const RACE_TIME=60;
+
+let distance=0,score=0,timeLeft=RACE_TIME,started=false,gameOver=false;
+let truckX=90,truckY=GROUND_Y,truckVY=0,speed=3,tilt=0,tiltVel=0;
+let airborne=false,crashed=0,invuln=0;
+let gasKey=false,brakeKey=false;
+
+let bumps=[],targets=[];
+function seedCourse(){
+  bumps=[];targets=[];
+  for(let i=0;i<16;i++){
+    const d=350+i*200+Math.random()*50;
+    bumps.push({d,big:Math.random()<0.35});
+  }
+  for(let i=0;i<14;i++){
+    const d=450+i*230+Math.random()*60;
+    targets.push({d,crushed:false,type:Math.random()<0.5?'car':'barrel'});
+  }
+}
+
+function bumpAt(d){
+  for(const b of bumps){ const w=b.big?70:45; if(d>b.d-w/2 && d<b.d+w/2) return b; }
+  return null;
+}
+
+function reset(){
+  distance=0;score=0;timeLeft=RACE_TIME;started=true;gameOver=false;invuln=60;
+  truckY=GROUND_Y;truckVY=0;speed=3;tilt=0;tiltVel=0;airborne=false;crashed=0;
+  seedCourse();
+}
+
+function flipCrash(){
+  if(invuln>0)return;
+  SFX.hurt();
+  crashed=60;
+  speed=Math.max(1,speed*0.3);
+  tilt=0;tiltVel=0;airborne=false;truckY=GROUND_Y;truckVY=0;
+  invuln=90;
+}
+
+function endRace(){
+  gameOver=true;SFX.lose();
+  if(score>hi){hi=score;localStorage.setItem(ID+'_highscore',hi);}
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['arrowleft','arrowright',' '].includes(k))e.preventDefault();
+  if(k==='arrowright'||k==='d')gasKey=true;
+  if(k==='arrowleft'||k==='a')brakeKey=true;
+  if(!started||gameOver){ if(k===' '||k==='arrowleft'||k==='arrowright'||k==='a'||k==='d') reset(); }
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowright'||k==='d')gasKey=false;
+  if(k==='arrowleft'||k==='a')brakeKey=false;
+});
+
+const BTN={x:W-78,y:H-70,w:64,h:50};
+const BTN2={x:14,y:H-70,w:64,h:50};
+function inBtn(b,px,py){ return px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h; }
+
+c.addEventListener('pointerdown',e=>{
+  const r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)*(W/r.width), py=(e.clientY-r.top)*(H/r.height);
+  if(!started||gameOver){reset();return;}
+  if(inBtn(BTN,px,py)){gasKey=true;return;}
+  if(inBtn(BTN2,px,py)){brakeKey=true;return;}
+  if(px>W/2)gasKey=true; else brakeKey=true;
+});
+c.addEventListener('pointerup',()=>{gasKey=false;brakeKey=false;});
+c.addEventListener('pointercancel',()=>{gasKey=false;brakeKey=false;});
+
+function update(dt){
+  if(!started||gameOver)return;
+  if(invuln>0)invuln-=dt;
+
+  if(crashed>0){ crashed-=dt; return; }
+
+  timeLeft-=dt/60;
+  if(timeLeft<=0){timeLeft=0;endRace();return;}
+
+  if(gasKey)speed=Math.min(8,speed+0.05*dt);
+  else speed=Math.max(1.5,speed-0.02*dt);
+
+  distance+=speed*dt*3;
+
+  const bump=bumpAt(distance+20);
+  if(!airborne && bump){
+    truckVY=bump.big?-10.5:-6.5;
+    airborne=true;
+    tiltVel=(bump.big?1:0.4)*(gasKey?0.09:0.04);
+    SFX.jump();
+  }
+
+  if(airborne){
+    truckVY+=0.4*dt;
+    truckY+=truckVY*dt;
+    tilt+=tiltVel*dt*10;
+    if(brakeKey)tilt-=0.02*dt*10;
+    if(truckY>=GROUND_Y){
+      truckY=GROUND_Y;
+      const normTilt=((tilt%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
+      const safe=normTilt<0.9||normTilt>Math.PI*2-0.9;
+      airborne=false;truckVY=0;
+      if(!safe){
+        flipCrash();
+      } else {
+        SFX.land();
+        score+=20;
+        tilt=0;tiltVel=0;
+      }
+    }
+  } else {
+    tilt*=Math.pow(0.8,dt);
+  }
+
+  for(const tg of targets){
+    if(tg.crushed)continue;
+    const screenD=tg.d-distance;
+    if(screenD>-20&&screenD<34){
+      tg.crushed=true;
+      SFX.coin();
+      score+=tg.type==='car'?50:25;
+    }
+  }
+
+  score+=speed*dt*0.06;
+}
+
+function drawGround(){
+  ctx.fillStyle='#2e2410';
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#6b5330';
+  ctx.fillRect(0,GROUND_Y+30,W,H-(GROUND_Y+30));
+  ctx.fillStyle='#7a6038';
+  for(let i=0;i<W;i+=18){
+    const d=distance+i-truckX;
+    if(((d|0)%36)<18)ctx.fillRect(i,GROUND_Y+30,18,6);
+  }
+}
+
+function drawBumps(){
+  for(const b of bumps){
+    const w=b.big?70:45,h=b.big?40:22;
+    const sx=truckX+(b.d-distance);
+    if(sx<-80||sx>W+80)continue;
+    ctx.fillStyle=b.big?'#8d5a2a':'#9a7040';
+    ctx.beginPath();
+    ctx.moveTo(sx-w/2,GROUND_Y+30);
+    ctx.lineTo(sx,GROUND_Y+30-h);
+    ctx.lineTo(sx+w/2,GROUND_Y+30);
+    ctx.closePath();ctx.fill();
+  }
+}
+
+function drawTargets(){
+  for(const tg of targets){
+    const sx=truckX+(tg.d-distance);
+    if(sx<-30||sx>W+30)continue;
+    if(tg.crushed){
+      ctx.fillStyle='#444';
+      ctx.fillRect(sx-14,GROUND_Y+18,28,8);
+    } else if(tg.type==='car'){
+      ctx.fillStyle='#4466cc';
+      ctx.fillRect(sx-16,GROUND_Y-8,32,22);
+    } else {
+      ctx.fillStyle='#cc6622';
+      ctx.fillRect(sx-9,GROUND_Y-2,18,20);
+    }
+  }
+}
+
+function drawTruck(){
+  ctx.save();
+  ctx.translate(truckX,truckY-16);
+  ctx.rotate(tilt);
+  if(invuln>0 && Math.floor(invuln/4)%2===0){ctx.globalAlpha=0.4;}
+  ctx.fillStyle='#ff5252';
+  ctx.fillRect(-26,-16,52,26);
+  ctx.fillStyle='#222';
+  ctx.beginPath();ctx.arc(-18,14,11,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(18,14,11,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ffca28';
+  ctx.fillRect(-16,-14,10,8);
+  ctx.restore();
+}
+
+function drawBtns(){
+  ctx.fillStyle=gasKey?'rgba(255,138,101,0.85)':'rgba(255,255,255,0.18)';
+  ctx.fillRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(BTN.x,BTN.y,BTN.w,BTN.h);
+  ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(I18N.t('gas_btn','GAS'),BTN.x+BTN.w/2,BTN.y+BTN.h/2);
+
+  ctx.fillStyle=brakeKey?'rgba(255,255,255,0.4)':'rgba(255,255,255,0.18)';
+  ctx.fillRect(BTN2.x,BTN2.y,BTN2.w,BTN2.h);
+  ctx.strokeRect(BTN2.x,BTN2.y,BTN2.w,BTN2.h);
+  ctx.fillText(I18N.t('brake_btn','EASE'),BTN2.x+BTN2.w/2,BTN2.y+BTN2.h/2);
+}
+
+let lastTime=null;
+function loop(t){
+  const dt=lastTime===null?1:Math.min((t-lastTime)/16.6667,3);
+  lastTime=t;
+  update(dt);
+  drawGround();
+
+  if(!started){
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('title','MONSTER TRUCK DERBY'),W/2,H/2-20);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('start_hint','Tap or press a key to start'),W/2,H/2+14);
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  drawBumps();
+  drawTargets();
+  drawTruck();
+  drawBtns();
+
+  document.getElementById('time').textContent=Math.ceil(timeLeft);
+  document.getElementById('score').textContent=Math.floor(score);
+  document.getElementById('dist').textContent=Math.floor(distance/10);
+  document.getElementById('hi').textContent=hi;
+
+  if(crashed>0){
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('flipped','FLIPPED!'),W/2,H/2);
+  }
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 26px system-ui';ctx.textAlign='center';
+    ctx.fillText(I18N.t('game_over_title',"TIME'S UP"),W/2,H/2-14);
+    ctx.font='16px system-ui';
+    ctx.fillText(I18N.t('final_score','Score: ')+Math.floor(score),W/2,H/2+14);
+    ctx.font='15px system-ui';
+    ctx.fillText(I18N.t('restart_hint','Tap or press a key to restart'),W/2,H/2+40);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>
