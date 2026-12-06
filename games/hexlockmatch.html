@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Hex Lock Match - Multiport Games</title>
+<meta name="description" content="Play Hex Lock Match free online - rotate hex tiles so touching edge colors line up and lock whole chains before you run out of moves.">
+<link rel="canonical" href="https://multiportgames.com/games/hexlockmatch.html">
+<meta property="og:title" content="Hex Lock Match - Multiport Games">
+<meta property="og:description" content="Play Hex Lock Match free online - rotate hex tiles so touching edge colors line up and lock whole chains before you run out of moves.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://multiportgames.com/games/hexlockmatch.html">
+<meta property="og:image" content="../thumbs/hexlockmatch.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Hex Lock Match - Multiport Games">
+<meta name="twitter:description" content="Play Hex Lock Match free online - rotate hex tiles so touching edge colors line up and lock whole chains before you run out of moves.">
+<meta name="twitter:image" content="../thumbs/hexlockmatch.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Hex Lock Match","description":"Rotate hex tiles so touching edge colors line up and lock whole chains before you run out of moves.","genre":"Puzzle","applicationCategory":"GameApplication","operatingSystem":"Any","url":"https://multiportgames.com/games/hexlockmatch.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="manifest" href="../manifest.json">
+<meta name="theme-color" content="#1a1430">
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+:root{--c1:#8b5cf6;--c2:#1a1430;--accent:#ffd54d}
+body{background:var(--c2)}
+.game-page{background:linear-gradient(160deg,var(--c1),var(--c2) 75%)}
+#hud{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;font-weight:700;font-size:.92rem;margin-bottom:8px;padding:0 4px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.canvas-wrap{position:relative;width:100%;border-radius:14px;overflow:hidden;box-shadow:0 10px 26px rgba(0,0,0,.45);background:#120e22}
+canvas{display:block;width:100%;height:auto;touch-action:none;cursor:pointer}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(5,5,5,.72);text-align:center;padding:18px}
+.big-btn{background:linear-gradient(160deg,var(--accent),#c9a22a);border:none;color:#2a1f00;font-size:1.25rem;font-weight:800;padding:14px 40px;border-radius:14px;cursor:pointer;box-shadow:0 6px 0 rgba(0,0,0,.35);letter-spacing:.02em}
+.big-btn:active{transform:translateY(3px);box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#overlayTitle{font-size:1.5rem;font-weight:800}
+#overlayMsg{font-size:.98rem;opacity:.92;max-width:430px;line-height:1.5}
+@media (max-width:420px){.big-btn{padding:12px 30px;font-size:1.1rem}}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../index.html" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle" aria-label="Toggle sound"></button>
+  </div>
+  <div class="game-title">⬡ Hex Lock Match</div>
+  <div class="game-frame">
+    <div id="hud">
+      <span id="scoreLbl">Score: 0</span>
+      <span id="hiLbl">Hi: 0</span>
+      <span id="movesLbl">Moves: 20</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="c" width="600" height="420"></canvas>
+      <div id="overlay" class="overlay">
+        <div id="overlayTitle">⬡ Hex Lock Match</div>
+        <div id="overlayMsg">Tap a hex tile to rotate it. Line up the colored edge pips between neighboring tiles so they match and the chain locks gold. Clear rows of locked tiles before your moves run out.</div>
+        <button id="startBtn" class="big-btn">Start</button>
+      </div>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Every hex tile has six colored pips along its edges. Tap or click a tile to rotate it 60° clockwise. When two touching tiles share the same color on their shared edge, that edge glows gold and locks. Lock every edge of a whole connected group to clear those tiles and score points - cleared tiles are replaced with fresh random tiles. Each rotation costs one move. Lock as many chains as possible before your move counter reaches zero to set a new high score.</div>
+</div>
+<script>
+(function(){
+'use strict';
+var ID='hexlockmatch';
+var HSKEY=ID+'_highscore';
+var c=document.getElementById('c'),ctx=c.getContext('2d');
+var W=c.width,H=c.height;
+var scoreLbl=document.getElementById('scoreLbl'),hiLbl=document.getElementById('hiLbl'),movesLbl=document.getElementById('movesLbl');
+var overlay=document.getElementById('overlay'),overlayTitle=document.getElementById('overlayTitle'),overlayMsg=document.getElementById('overlayMsg'),startBtn=document.getElementById('startBtn');
+
+var hi=parseInt(localStorage.getItem(HSKEY)||'0',10);
+if(isNaN(hi))hi=0;
+
+var COLORS=['#ff5d5d','#5de0ff','#8dff6b','#ffd54d','#ff9bf0'];
+var COLS=6,ROWSN=5;
+var R=32; // hex radius
+var hexW=R*Math.sqrt(3), hexH=R*2;
+var originX=hexW,originY=hexH*0.75;
+
+var state='idle'; // idle, play, over
+var score=0,moves=0;
+var tiles=[]; // [row][col] = {rot, edges:[c0..c5], locked:[bool*6]}
+
+function randEdges(){
+  var e=[];
+  for(var i=0;i<6;i++)e.push(Math.floor(Math.random()*COLORS.length));
+  return e;
+}
+
+function newTile(){
+  return {rot:Math.floor(Math.random()*6), edges:randEdges(), lockedMask:0};
+}
+
+function initBoard(){
+  tiles=[];
+  for(var r=0;r<ROWSN;r++){
+    var row=[];
+    for(var col=0;col<COLS;col++)row.push(newTile());
+    tiles.push(row);
+  }
+}
+
+function hexCenter(r,col){
+  var x=originX+col*hexW+(r%2?hexW/2:0);
+  var y=originY+r*hexH*0.75;
+  return [x,y];
+}
+
+function neighborOffsets(r){
+  // axial-ish offsets for pointy/odd-row layout, 6 directions matching edge index 0..5
+  if(r%2===0){
+    return [[0,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0]];
+  }else{
+    return [[0,1],[1,1],[1,0],[0,-1],[-1,0],[-1,1]];
+  }
+}
+
+function edgeColor(tile,edgeIdx){
+  var realIdx=(edgeIdx - tile.rot + 6*10)%6;
+  return tile.edges[realIdx];
+}
+
+function isLocked(tile,edgeIdx){
+  return !!(tile.lockedMask & (1<<edgeIdx));
+}
+
+function updateLocks(){
+  var anyLocked=false;
+  for(var r=0;r<ROWSN;r++){
+    for(var col=0;col<COLS;col++){
+      tiles[r][col].lockedMask=0;
+    }
+  }
+  for(var r2=0;r2<ROWSN;r2++){
+    var offs=neighborOffsets(r2);
+    for(var col2=0;col2<COLS;col2++){
+      var t=tiles[r2][col2];
+      for(var e=0;e<6;e++){
+        var off=offs[e];
+        var nr=r2+off[0], nc=col2+off[1];
+        if(nr<0||nr>=ROWSN||nc<0||nc>=COLS)continue;
+        var nt=tiles[nr][nc];
+        var oppOffs=neighborOffsets(nr);
+        var oppIdx=-1;
+        for(var k=0;k<6;k++){
+          if(oppOffs[k][0]===-off[0]&&oppOffs[k][1]===-off[1]){oppIdx=k;break;}
+        }
+        if(oppIdx<0)continue;
+        if(edgeColor(t,e)===edgeColor(nt,oppIdx)){
+          t.lockedMask|=(1<<e);
+          anyLocked=true;
+        }
+      }
+    }
+  }
+  return anyLocked;
+}
+
+function fullyLockedGroups(){
+  // find connected tiles whose every existing-neighbor edge is locked and tile has >=1 locked edge and all its edges touching a neighbor are locked
+  var cleared=[];
+  for(var r=0;r<ROWSN;r++){
+    for(var col=0;col<COLS;col++){
+      var t=tiles[r][col];
+      var offs=neighborOffsets(r);
+      var totalNeighborEdges=0, lockedEdges=0;
+      for(var e=0;e<6;e++){
+        var off=offs[e];
+        var nr=r+off[0], nc=col+off[1];
+        if(nr<0||nr>=ROWSN||nc<0||nc>=COLS)continue;
+        totalNeighborEdges++;
+        if(isLocked(t,e))lockedEdges++;
+      }
+      if(totalNeighborEdges>0 && lockedEdges===totalNeighborEdges)cleared.push([r,col]);
+    }
+  }
+  return cleared;
+}
+
+function clearTiles(list){
+  list.forEach(function(p){
+    tiles[p[0]][p[1]]=newTile();
+    score+=10;
+  });
+}
+
+function rotateAt(r,col){
+  if(state!=='play')return;
+  var t=tiles[r][col];
+  t.rot=(t.rot+1)%6;
+  moves--;
+  updateLocks();
+  var cleared=fullyLockedGroups();
+  if(cleared.length>0){
+    SFX.success();
+    clearTiles(cleared);
+    updateLocks();
+  }else{
+    SFX.click();
+  }
+  if(moves<=0){
+    endGame();
+  }
+  render();
+}
+
+function hexPath(cx,cy,r){
+  ctx.beginPath();
+  for(var i=0;i<6;i++){
+    var ang=Math.PI/180*(60*i-30);
+    var x=cx+r*Math.cos(ang);
+    var y=cy+r*Math.sin(ang);
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.closePath();
+}
+
+function edgeMid(cx,cy,r,idx){
+  var a1=Math.PI/180*(60*idx-30);
+  var a2=Math.PI/180*(60*(idx+1)-30);
+  var x1=cx+r*Math.cos(a1),y1=cy+r*Math.sin(a1);
+  var x2=cx+r*Math.cos(a2),y2=cy+r*Math.sin(a2);
+  return [(x1+x2)/2,(y1+y2)/2];
+}
+
+function render(){
+  ctx.clearRect(0,0,W,H);
+  ctx.save();
+  ctx.translate((W-((COLS-0.5)*hexW+hexW))/2+hexW*0.5,10);
+  for(var r=0;r<ROWSN;r++){
+    for(var col=0;col<COLS;col++){
+      var pos=hexCenter(r,col);
+      var cx=pos[0],cy=pos[1];
+      var t=tiles[r][col];
+      hexPath(cx,cy,R-2);
+      ctx.fillStyle='#241b3d';
+      ctx.fill();
+      ctx.lineWidth=2;
+      ctx.strokeStyle='#4a3a70';
+      ctx.stroke();
+      for(var e=0;e<6;e++){
+        var mid=edgeMid(cx,cy,R-6,e);
+        ctx.beginPath();
+        ctx.arc(mid[0],mid[1],6,0,Math.PI*2);
+        ctx.fillStyle=COLORS[edgeColor(t,e)];
+        ctx.fill();
+        if(isLocked(t,e)){
+          ctx.lineWidth=2.5;
+          ctx.strokeStyle='#ffd54d';
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function pickTile(mx,my){
+  ctx.save();
+  var offX=(W-((COLS-0.5)*hexW+hexW))/2+hexW*0.5;
+  var offY=10;
+  var bestR=-1,bestC=-1,bestD=1e9;
+  for(var r=0;r<ROWSN;r++){
+    for(var col=0;col<COLS;col++){
+      var pos=hexCenter(r,col);
+      var cx=pos[0]+offX,cy=pos[1]+offY;
+      var dx=mx-cx,dy=my-cy;
+      var d=dx*dx+dy*dy;
+      if(d<bestD){bestD=d;bestR=r;bestC=col;}
+    }
+  }
+  ctx.restore();
+  if(bestD<=(R*R*1.1))return [bestR,bestC];
+  return null;
+}
+
+function getPos(e){
+  var rect=c.getBoundingClientRect();
+  var cx=(e.touches?e.touches[0].clientX:e.clientX)-rect.left;
+  var cy=(e.touches?e.touches[0].clientY:e.clientY)-rect.top;
+  return [cx*(W/rect.width), cy*(H/rect.height)];
+}
+
+c.addEventListener('pointerdown',function(e){
+  if(state!=='play')return;
+  var p=getPos(e);
+  var hit=pickTile(p[0],p[1]);
+  if(hit)rotateAt(hit[0],hit[1]);
+});
+
+function updateHud(){
+  scoreLbl.textContent=I18N.t('score_label','Score: {s}').replace('{s}',score);
+  hiLbl.textContent=I18N.t('hi_label','Hi: {h}').replace('{h}',hi);
+  movesLbl.textContent=I18N.t('moves_label','Moves: {m}').replace('{m}',Math.max(0,moves));
+}
+
+function startGame(){
+  state='play';
+  score=0;moves=20;
+  initBoard();
+  updateLocks();
+  overlay.style.display='none';
+  updateHud();
+  render();
+}
+
+function endGame(){
+  state='over';
+  if(score>hi){hi=score;localStorage.setItem(HSKEY,String(hi));}
+  updateHud();
+  overlayTitle.textContent=I18N.t('game_over_title','Out of Moves!');
+  overlayMsg.textContent=I18N.t('game_over_msg','Final score: {s}').replace('{s}',score);
+  startBtn.textContent=I18N.t('play_again_btn','Play Again');
+  overlay.style.display='flex';
+  SFX.lose();
+}
+
+startBtn.addEventListener('click',function(){
+  SFX.select();
+  startGame();
+});
+
+var hud=setInterval(updateHud,500);
+updateHud();
+initBoard();
+updateLocks();
+render();
+})();
+</script></body></html>

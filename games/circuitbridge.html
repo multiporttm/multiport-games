@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Circuit Bridge - Multiport Games</title>
+<meta name="description" content="Play Circuit Bridge free online - drag wire segments across a grid of gaps to complete a circuit from battery to bulb before you run out of wire.">
+<link rel="canonical" href="https://multiportgames.com/games/circuitbridge.html">
+<meta property="og:title" content="Circuit Bridge - Multiport Games">
+<meta property="og:description" content="Play Circuit Bridge free online - drag wire segments across a grid of gaps to complete a circuit from battery to bulb before you run out of wire.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://multiportgames.com/games/circuitbridge.html">
+<meta property="og:image" content="../thumbs/circuitbridge.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Circuit Bridge - Multiport Games">
+<meta name="twitter:description" content="Play Circuit Bridge free online - drag wire segments across a grid of gaps to complete a circuit from battery to bulb before you run out of wire.">
+<meta name="twitter:image" content="../thumbs/circuitbridge.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Circuit Bridge","description":"Drag wire segments across a grid of gaps to complete a circuit from battery to bulb before you run out of wire.","genre":"Puzzle","applicationCategory":"GameApplication","operatingSystem":"Any","url":"https://multiportgames.com/games/circuitbridge.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="manifest" href="../manifest.json">
+<meta name="theme-color" content="#0f1f2e">
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+:root{--c1:#f59e0b;--c2:#0b1826;--accent:#4dd4ff}
+body{background:var(--c2)}
+.game-page{background:linear-gradient(160deg,var(--c1),var(--c2) 75%)}
+#hud{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;font-weight:700;font-size:.92rem;margin-bottom:8px;padding:0 4px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.canvas-wrap{position:relative;width:100%;border-radius:14px;overflow:hidden;box-shadow:0 10px 26px rgba(0,0,0,.45);background:#0a1420}
+canvas{display:block;width:100%;height:auto;touch-action:none;cursor:pointer}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(5,5,5,.78);text-align:center;padding:18px}
+.big-btn{background:linear-gradient(160deg,var(--accent),#1a7ea8);border:none;color:#04202e;font-size:1.25rem;font-weight:800;padding:14px 40px;border-radius:14px;cursor:pointer;box-shadow:0 6px 0 rgba(0,0,0,.35);letter-spacing:.02em}
+.big-btn:active{transform:translateY(3px);box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#overlayTitle{font-size:1.5rem;font-weight:800}
+#overlayMsg{font-size:.98rem;opacity:.92;max-width:430px;line-height:1.5}
+@media (max-width:420px){.big-btn{padding:12px 30px;font-size:1.1rem}}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../index.html" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle" aria-label="Toggle sound"></button>
+  </div>
+  <div class="game-title">🔌 Circuit Bridge</div>
+  <div class="game-frame">
+    <div id="hud">
+      <span id="levelLbl">Level: 1</span>
+      <span id="wireLbl">Wires: 8</span>
+      <span id="hiLbl">Hi: 0</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="c" width="600" height="420"></canvas>
+      <div id="overlay" class="overlay">
+        <div id="overlayTitle">🔌 Circuit Bridge</div>
+        <div id="overlayMsg">Tap empty gap tiles to lay a wire bridge. Connect the battery to the bulb without touching a short-circuit tile, using as few wires as possible.</div>
+        <button id="startBtn" class="big-btn">Start</button>
+      </div>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">The grid has a battery tile and a bulb tile that need to be connected. Tap an empty tile next to your growing wire to extend it one step horizontally or vertically; tap a placed wire tile again to remove it. Dark short-circuit tiles cannot carry wire - route around them. Each placed wire uses one of your limited segments. Complete an unbroken path from battery to bulb before you run out of wire to light the bulb and advance to a bigger grid with more hazards.</div>
+</div>
+<script>
+(function(){
+'use strict';
+var ID='circuitbridge';
+var HSKEY=ID+'_highscore';
+var c=document.getElementById('c'),ctx=c.getContext('2d');
+var W=c.width,H=c.height;
+var levelLbl=document.getElementById('levelLbl'),wireLbl=document.getElementById('wireLbl'),hiLbl=document.getElementById('hiLbl');
+var overlay=document.getElementById('overlay'),overlayTitle=document.getElementById('overlayTitle'),overlayMsg=document.getElementById('overlayMsg'),startBtn=document.getElementById('startBtn');
+
+var hi=parseInt(localStorage.getItem(HSKEY)||'0',10);
+if(isNaN(hi))hi=0;
+
+var GRID=7;
+var cell=0;
+var state='idle';
+var level=1,score=0,wiresLeft=0;
+var grid=[]; // 0 empty, 1 short, 2 wire
+var battery,bulb;
+var lastOutcome='none';
+
+function layoutFor(lv){
+  var g=Array.from({length:GRID},function(){return Array(GRID).fill(0);});
+  var shorts=4+Math.min(lv,6);
+  for(var i=0;i<shorts;i++){
+    var r=Math.floor(Math.random()*GRID);
+    var cc=Math.floor(Math.random()*GRID);
+    g[r][cc]=1;
+  }
+  var bat=[Math.floor(Math.random()*GRID),0];
+  var bulbPos=[Math.floor(Math.random()*GRID),GRID-1];
+  g[bat[0]][bat[1]]=0;
+  g[bulbPos[0]][bulbPos[1]]=0;
+  return {g:g,bat:bat,bulbPos:bulbPos};
+}
+
+function startLevel(lv){
+  var L=layoutFor(lv);
+  grid=L.g;battery=L.bat;bulb=L.bulbPos;
+  wiresLeft=8+Math.floor(lv*1.5);
+  render();
+}
+
+function cellAt(mx,my){
+  var cCol=Math.floor(mx/cell), cRow=Math.floor(my/cell);
+  if(cRow<0||cRow>=GRID||cCol<0||cCol>=GRID)return null;
+  return [cRow,cCol];
+}
+
+function isEndpoint(r,cc){
+  return (r===battery[0]&&cc===battery[1])||(r===bulb[0]&&cc===bulb[1]);
+}
+
+function adjacentToWireOrBattery(r,cc){
+  var dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+  for(var i=0;i<dirs.length;i++){
+    var nr=r+dirs[i][0],nc=cc+dirs[i][1];
+    if(nr<0||nr>=GRID||nc<0||nc>=GRID)continue;
+    if(nr===battery[0]&&nc===battery[1])return true;
+    if(grid[nr][nc]===2)return true;
+  }
+  return false;
+}
+
+function handleTap(r,cc){
+  if(state!=='play')return;
+  if(r===battery[0]&&cc===battery[1])return;
+  if(r===bulb[0]&&cc===bulb[1]){
+    checkWin();
+    return;
+  }
+  if(grid[r][cc]===1){SFX.error();return;}
+  if(grid[r][cc]===2){
+    grid[r][cc]=0;
+    wiresLeft++;
+    SFX.click();
+    render();
+    updateHud();
+    return;
+  }
+  if(!adjacentToWireOrBattery(r,cc)){SFX.error();return;}
+  if(wiresLeft<=0){SFX.error();return;}
+  grid[r][cc]=2;
+  wiresLeft--;
+  SFX.click();
+  render();
+  updateHud();
+  checkWin();
+}
+
+function checkWin(){
+  // BFS from battery through wires to bulb
+  if(!adjacentToWireOrBattery(bulb[0],bulb[1])&&!(grid[bulb[0]][bulb[1]]===2))return;
+  var visited=Array.from({length:GRID},function(){return Array(GRID).fill(false);});
+  var queue=[[battery[0],battery[1]]];
+  visited[battery[0]][battery[1]]=true;
+  var dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+  var reached=false;
+  while(queue.length){
+    var p=queue.shift();
+    var r=p[0],cc=p[1];
+    if(r===bulb[0]&&cc===bulb[1]){reached=true;break;}
+    for(var i=0;i<dirs.length;i++){
+      var nr=r+dirs[i][0],nc=cc+dirs[i][1];
+      if(nr<0||nr>=GRID||nc<0||nc>=GRID||visited[nr][nc])continue;
+      var passable=(grid[nr][nc]===2)||(nr===bulb[0]&&nc===bulb[1]);
+      if(!passable)continue;
+      visited[nr][nc]=true;
+      queue.push([nr,nc]);
+    }
+  }
+  if(reached){
+    state='over';
+    lastOutcome='win';
+    score+=40+level*10+wiresLeft*2;
+    if(score>hi){hi=score;localStorage.setItem(HSKEY,String(hi));}
+    updateHud();
+    SFX.win();
+    setTimeout(function(){
+      overlayTitle.textContent=I18N.t('circuit_complete_title','Circuit Complete!');
+      overlayMsg.textContent=I18N.t('circuit_complete_msg','Level {n} lit up. Score: {s}').replace('{n}',level).replace('{s}',score);
+      startBtn.textContent=I18N.t('next_level_btn','Next Level');
+      overlay.style.display='flex';
+    },200);
+  }else if(wiresLeft<=0){
+    state='over';
+    lastOutcome='lose';
+    updateHud();
+    SFX.lose();
+    setTimeout(function(){
+      overlayTitle.textContent=I18N.t('out_of_wire_title','Out of Wire');
+      overlayMsg.textContent=I18N.t('out_of_wire_msg','Final score: {s}').replace('{s}',score);
+      startBtn.textContent=I18N.t('retry_btn','Retry');
+      overlay.style.display='flex';
+    },200);
+  }
+}
+
+function render(){
+  cell=Math.min(W,H)/GRID;
+  ctx.clearRect(0,0,W,H);
+  for(var r=0;r<GRID;r++){
+    for(var cc=0;cc<GRID;cc++){
+      var x=cc*cell,y=r*cell;
+      ctx.fillStyle=(r+cc)%2===0?'#122233':'#152a3d';
+      ctx.fillRect(x,y,cell,cell);
+      ctx.strokeStyle='rgba(255,255,255,.06)';
+      ctx.strokeRect(x,y,cell,cell);
+      var v=grid[r][cc];
+      if(v===1){
+        ctx.fillStyle='#3a1414';
+        ctx.fillRect(x+3,y+3,cell-6,cell-6);
+        ctx.strokeStyle='#ff5050';
+        ctx.lineWidth=2;
+        ctx.beginPath();
+        ctx.moveTo(x+cell*0.25,y+cell*0.25);
+        ctx.lineTo(x+cell*0.75,y+cell*0.75);
+        ctx.moveTo(x+cell*0.75,y+cell*0.25);
+        ctx.lineTo(x+cell*0.25,y+cell*0.75);
+        ctx.stroke();
+      }else if(v===2){
+        ctx.fillStyle='#4dd4ff';
+        ctx.shadowColor='#4dd4ff';
+        ctx.shadowBlur=10;
+        ctx.fillRect(x+cell*0.3,y+cell*0.3,cell*0.4,cell*0.4);
+        ctx.shadowBlur=0;
+      }
+    }
+  }
+  drawNode(battery[0],battery[1],'#f59e0b','🔋');
+  drawNode(bulb[0],bulb[1],'#ffe14d','💡');
+}
+
+function drawNode(r,cc,color,emoji){
+  var x=cc*cell+cell/2,y=r*cell+cell/2;
+  ctx.font=(cell*0.55)+'px sans-serif';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(emoji,x,y+2);
+}
+
+function getPos(e){
+  var rect=c.getBoundingClientRect();
+  var cx=(e.touches?e.touches[0].clientX:e.clientX)-rect.left;
+  var cy=(e.touches?e.touches[0].clientY:e.clientY)-rect.top;
+  return [cx*(W/rect.width), cy*(H/rect.height)];
+}
+
+c.addEventListener('pointerdown',function(e){
+  if(state!=='play')return;
+  var p=getPos(e);
+  var hit=cellAt(p[0],p[1]);
+  if(hit)handleTap(hit[0],hit[1]);
+});
+
+function updateHud(){
+  levelLbl.textContent=I18N.t('level_label','Level: {n}').replace('{n}',level);
+  wireLbl.textContent=I18N.t('wires_label','Wires: {n}').replace('{n}',Math.max(0,wiresLeft));
+  hiLbl.textContent=I18N.t('hi_label','Hi: {h}').replace('{h}',hi);
+}
+
+function startGame(){
+  if(state==='idle'){level=1;score=0;}
+  else if(lastOutcome==='lose'){level=1;score=0;}
+  else{level++;}
+  state='play';
+  startLevel(level);
+  updateHud();
+  overlay.style.display='none';
+}
+
+startBtn.addEventListener('click',function(){
+  SFX.select();
+  startGame();
+});
+
+updateHud();
+render();
+})();
+</script></body></html>
