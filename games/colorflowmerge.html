@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. --><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><title>Color Flow Merge</title><meta name="description" content="Play Color Flow Merge free online — Drag droplets together on a grid to merge matching colors and grow them. Hit the merge goal before you run out of moves!"><link rel="canonical" href="https://games.multiportllc.com/games/colorflowmerge"><meta property="og:title" content="Color Flow Merge - Multiport Games"><meta property="og:description" content="Drag droplets together on a grid to merge matching colors and grow them. Hit the merge goal before you run out of moves!"><meta property="og:url" content="https://games.multiportllc.com/games/colorflowmerge"><meta property="og:type" content="website"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Color Flow Merge - Multiport Games"><meta name="twitter:description" content="Drag droplets together on a grid to merge matching colors and grow them. Hit the merge goal before you run out of moves!"><script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Color Flow Merge","description":"Play Color Flow Merge free online instantly. Drag droplets together on a grid to merge matching colors and grow them. Hit the merge goal before you run out of moves! No download or signup required.","genre":"Casual","url":"https://games.multiportllc.com/games/colorflowmerge","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#0b1220}
+#wrap{padding:18px;display:flex;flex-direction:column;align-items:center}
+#ui{display:flex;gap:16px;color:#9fd8ff;font-weight:700;font-size:1rem;margin-bottom:12px;flex-wrap:wrap;justify-content:center}
+#board{position:relative;display:grid;gap:3px;background:rgba(255,255,255,0.03);padding:8px;border-radius:14px;touch-action:none}
+.cell{width:54px;height:54px;border-radius:10px;background:rgba(255,255,255,0.04);position:relative}
+.drop{position:absolute;inset:3px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.95rem;cursor:grab;box-shadow:inset 0 -4px 10px rgba(0,0,0,0.3),inset 0 3px 5px rgba(255,255,255,0.4);transition:transform .12s,left .14s,top .14s;user-select:none}
+.drop.dragging{cursor:grabbing;z-index:5;transition:none}
+.drop.merge{animation:mergepulse .3s ease}
+@keyframes mergepulse{0%{transform:scale(1)}50%{transform:scale(1.35)}100%{transform:scale(1)}}
+#msg{margin-top:10px;color:#ffd54f;font-weight:700;min-height:1.4em}
+#restart{margin-top:10px;padding:8px 20px;background:rgba(255,255,255,0.09);color:#fff;border:1px solid rgba(255,255,255,0.15);border-radius:10px;cursor:pointer;font-family:inherit;font-weight:600}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn" data-i18n="back_btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle"></button>
+  </div>
+  <div class="game-title" data-i18n="game_title">Color Flow Merge</div>
+  <div class="game-frame">
+    <div id="wrap">
+      <div id="ui">
+        <span id="merges-label"></span>
+        <span id="goal-label"></span>
+        <span id="moves-label"></span>
+        <span id="best-label"></span>
+      </div>
+      <div id="board"></div>
+      <div id="msg"></div>
+      <button id="restart" data-i18n="restart_btn">Restart</button>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Drag a droplet onto an adjacent droplet of the same color to merge them into a bigger one. Reach the merge goal before you run out of moves. Merging two max-level droplets scores big!</div>
+</div>
+<script>
+(function(){
+'use strict';
+var ID='colorflowmerge';
+var HSKEY=ID+'_highscore';
+var COLS=5,ROWS=6;
+var PALETTE=['#ff5e78','#4fc3f7','#81c784','#ffd54f','#ba68c8'];
+var grid,boardEl,merges,goal,moves,over,best;
+var dragInfo=null;
+
+function cellSize(){return 54+3;}
+
+function emptyGrid(){
+  var g=[];
+  for(var r=0;r<ROWS;r++){g.push(new Array(COLS).fill(null));}
+  return g;
+}
+
+function randomDrop(){
+  return {color:Math.floor(Math.random()*PALETTE.length),level:1};
+}
+
+function newGame(){
+  grid=emptyGrid();
+  var count=Math.floor(COLS*ROWS*0.55);
+  var placed=0;
+  while(placed<count){
+    var r=Math.floor(Math.random()*ROWS),c=Math.floor(Math.random()*COLS);
+    if(!grid[r][c]){grid[r][c]=randomDrop();placed++;}
+  }
+  merges=0;goal=14;moves=30;over=false;
+  best=parseInt(localStorage.getItem(HSKEY)||'0',10);
+  document.getElementById('msg').textContent='';
+  render();
+  updateUI();
+}
+
+function updateUI(){
+  document.getElementById('merges-label').textContent=I18N.t('merges_label','Merges: {n}').replace('{n}',merges);
+  document.getElementById('goal-label').textContent=I18N.t('goal_label','Goal: {n}').replace('{n}',goal);
+  document.getElementById('moves-label').textContent=I18N.t('moves_left_label','Moves left: {n}').replace('{n}',moves);
+  document.getElementById('best-label').textContent=I18N.t('best_label','Best: {n}').replace('{n}',best);
+}
+
+function render(){
+  boardEl.innerHTML='';
+  boardEl.style.gridTemplateColumns='repeat('+COLS+',54px)';
+  boardEl.style.position='relative';
+  for(var r=0;r<ROWS;r++){
+    for(var c=0;c<COLS;c++){
+      var cell=document.createElement('div');
+      cell.className='cell';
+      cell.dataset.r=r;cell.dataset.c=c;
+      boardEl.appendChild(cell);
+    }
+  }
+  for(var r=0;r<ROWS;r++){
+    for(var c=0;c<COLS;c++){
+      var d=grid[r][c];
+      if(!d)continue;
+      var el=document.createElement('div');
+      el.className='drop';
+      el.dataset.r=r;el.dataset.c=c;
+      el.style.background=PALETTE[d.color];
+      el.textContent=d.level>1?('L'+d.level):'';
+      el.style.left=(c*cellSize())+'px';
+      el.style.top=(r*cellSize())+'px';
+      el.style.position='absolute';
+      el.style.width='54px';el.style.height='54px';
+      boardEl.appendChild(el);
+    }
+  }
+}
+
+function isAdjacent(r1,c1,r2,c2){
+  var dr=Math.abs(r1-r2),dc=Math.abs(c1-c2);
+  return (dr+dc)===1;
+}
+
+function tryMerge(r1,c1,r2,c2){
+  if(over)return false;
+  var a=grid[r1][c1],b=grid[r2][c2];
+  if(!a||!b)return false;
+  if(r1===r2&&c1===c2)return false;
+  if(!isAdjacent(r1,c1,r2,c2))return false;
+  if(a.color!==b.color)return false;
+  grid[r1][c1]=null;
+  grid[r2][c2]={color:a.color,level:a.level+b.level};
+  merges++;
+  moves--;
+  if(grid[r2][c2].level>=6){SFX.powerup();}else{SFX.coin();}
+  spawnRandom();
+  render();
+  flashMerge(r2,c2);
+  checkEnd();
+  updateUI();
+  return true;
+}
+
+function spawnRandom(){
+  var empties=[];
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++)if(!grid[r][c])empties.push([r,c]);
+  if(!empties.length)return;
+  if(Math.random()<0.6){
+    var p=empties[Math.floor(Math.random()*empties.length)];
+    grid[p[0]][p[1]]=randomDrop();
+  }
+}
+
+function flashMerge(r,c){
+  var el=boardEl.querySelector('.drop[data-r="'+r+'"][data-c="'+c+'"]');
+  if(el){el.classList.add('merge');setTimeout(function(){el.classList.remove('merge');},300);}
+}
+
+function hasAnyMergeAvailable(){
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+    var d=grid[r][c];
+    if(!d)continue;
+    var dirs=[[r-1,c],[r+1,c],[r,c-1],[r,c+1]];
+    for(var i=0;i<dirs.length;i++){
+      var nr=dirs[i][0],nc=dirs[i][1];
+      if(nr<0||nr>=ROWS||nc<0||nc>=COLS)continue;
+      var n=grid[nr][nc];
+      if(n&&n.color===d.color)return true;
+    }
+  }
+  return false;
+}
+
+function checkEnd(){
+  if(merges>=goal){
+    over=true;
+    var scoreVal=merges*10+moves*5;
+    if(scoreVal>best){localStorage.setItem(HSKEY,String(scoreVal));best=scoreVal;}
+    document.getElementById('msg').textContent=I18N.t('win_msg','🎉 Goal reached! You merged {n} times.').replace('{n}',merges);
+    SFX.success();
+    updateUI();
+    return;
+  }
+  if(moves<=0||!hasAnyMergeAvailable()){
+    over=true;
+    document.getElementById('msg').textContent=I18N.t('over_msg','No moves left. Merges: {n}/{g}').replace('{n}',merges).replace('{g}',goal);
+    SFX.lose();
+  }
+}
+
+function posFromEvent(e){
+  var rect=boardEl.getBoundingClientRect();
+  var cx=(e.touches?e.touches[0].clientX:e.clientX);
+  var cy=(e.touches?e.touches[0].clientY:e.clientY);
+  var x=cx-rect.left,y=cy-rect.top;
+  var c=Math.floor(x/cellSize());
+  var r=Math.floor(y/cellSize());
+  return {r:r,c:c};
+}
+
+function onDown(e){
+  var el=e.target.closest('.drop');
+  if(!el)return;
+  var r=parseInt(el.dataset.r,10),c=parseInt(el.dataset.c,10);
+  if(!grid[r][c])return;
+  dragInfo={r:r,c:c,el:el};
+  el.classList.add('dragging');
+  SFX.select();
+}
+function onMoveEv(e){
+  if(!dragInfo)return;
+  var p=posFromEvent(e);
+  if(p.r<0||p.r>=ROWS||p.c<0||p.c>=COLS)return;
+  dragInfo.el.style.left=(p.c*cellSize())+'px';
+  dragInfo.el.style.top=(p.r*cellSize())+'px';
+  e.preventDefault();
+}
+function onUpEv(e){
+  if(!dragInfo)return;
+  var p=posFromEvent(e);
+  dragInfo.el.classList.remove('dragging');
+  if(p.r>=0&&p.r<ROWS&&p.c>=0&&p.c<COLS){
+    var merged=tryMerge(dragInfo.r,dragInfo.c,p.r,p.c);
+    if(!merged)render();
+  }else{
+    render();
+  }
+  dragInfo=null;
+}
+
+function init(){
+  boardEl=document.getElementById('board');
+  boardEl.addEventListener('pointerdown',onDown);
+  window.addEventListener('pointermove',onMoveEv);
+  window.addEventListener('pointerup',onUpEv);
+  boardEl.addEventListener('touchstart',onDown,{passive:true});
+  window.addEventListener('touchmove',onMoveEv,{passive:false});
+  window.addEventListener('touchend',onUpEv);
+  document.getElementById('restart').addEventListener('click',newGame);
+  newGame();
+}
+init();
+})();
+</script>
+</body></html>
