@@ -6,6 +6,13 @@ const ALLOWED_GAMES = new Set([
   'snake', '2048', 'dino', 'flappy', 'tetris', 'memory', '8bitchallenge', 'geometry',
 ]);
 
+// Names containing any of these (case-insensitive) are rejected.
+const BLOCKED_NAME_SUBSTRINGS = ['atlas', 'bussa'];
+function isBlockedName(name) {
+  const lower = name.toLowerCase();
+  return BLOCKED_NAME_SUBSTRINGS.some((s) => lower.includes(s));
+}
+
 // Self-healing schema: creates the tables this endpoint needs if a manual
 // migration hasn't been run yet (or only ran partially). CREATE TABLE/INDEX
 // IF NOT EXISTS is a cheap no-op once the schema is already in place.
@@ -85,6 +92,7 @@ export async function onRequestPost({ request, env }) {
 
     const cleanName = (name || '').trim().slice(0, 20);
     if (!cleanName) return Response.json({ error: 'Please enter a name.' }, { status: 400, headers });
+    if (isBlockedName(cleanName)) return Response.json({ error: 'That name is not allowed.' }, { status: 400, headers });
 
     const cleanScore = Math.floor(Number(score));
     if (!Number.isFinite(cleanScore) || cleanScore < 0 || cleanScore > 100000000)
