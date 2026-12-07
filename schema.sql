@@ -55,10 +55,12 @@ CREATE TABLE IF NOT EXISTS scores (
   game TEXT NOT NULL,
   name TEXT NOT NULL,
   score INTEGER NOT NULL,
+  owner TEXT,
   created_at INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_scores_game_score ON scores (game, score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_game_owner ON scores (game, owner);
 
 CREATE TABLE IF NOT EXISTS score_rate_limit (
   ip TEXT PRIMARY KEY,

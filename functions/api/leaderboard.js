@@ -27,6 +27,16 @@ async function ensureSchema(env) {
       window_start INTEGER NOT NULL
     )`),
   ]);
+  // scores.owner identifies who a row belongs to (account or per-browser id)
+  // so a resubmit can update that one row instead of adding a duplicate.
+  // SQLite has no "ADD COLUMN IF NOT EXISTS", so just swallow the
+  // "duplicate column" error once the column already exists.
+  try {
+    await env.DB.prepare('ALTER TABLE scores ADD COLUMN owner TEXT').run();
+  } catch (e) {}
+  try {
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_game_owner ON scores (game, owner)').run();
+  } catch (e) {}
   schemaReady = true;
 }
 
@@ -70,7 +80,7 @@ export async function onRequestPost({ request, env }) {
   const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
   try {
     await ensureSchema(env);
-    const { game, name, score } = await request.json();
+    const { game, name, score, owner } = await request.json();
     if (!ALLOWED_GAMES.has(game)) return Response.json({ error: 'Unknown game.' }, { status: 400, headers });
 
     const cleanName = (name || '').trim().slice(0, 20);
@@ -80,13 +90,27 @@ export async function onRequestPost({ request, env }) {
     if (!Number.isFinite(cleanScore) || cleanScore < 0 || cleanScore > 100000000)
       return Response.json({ error: 'Invalid score.' }, { status: 400, headers });
 
+    const cleanOwner = (typeof owner === 'string' ? owner : '').trim().slice(0, 100) || null;
+
     const ip = request.headers.get('CF-Connecting-IP') || '';
     const rl = await checkRateLimit(env, ip, 20, 60 * 60 * 1000);
     if (!rl.allowed) return Response.json({ error: 'Too many submissions, try again later.' }, { status: 429, headers });
 
-    await env.DB.prepare(
-      'INSERT INTO scores (game, name, score, created_at) VALUES (?1, ?2, ?3, ?4)'
-    ).bind(game, cleanName, cleanScore, Date.now()).run();
+    // A row this same owner already has for this game gets updated in
+    // place; only a genuinely new player adds a new row.
+    const existing = cleanOwner
+      ? await env.DB.prepare('SELECT id FROM scores WHERE game = ?1 AND owner = ?2').bind(game, cleanOwner).first()
+      : null;
+
+    if (existing) {
+      await env.DB.prepare(
+        'UPDATE scores SET name = ?1, score = ?2, created_at = ?3 WHERE id = ?4'
+      ).bind(cleanName, cleanScore, Date.now(), existing.id).run();
+    } else {
+      await env.DB.prepare(
+        'INSERT INTO scores (game, name, score, owner, created_at) VALUES (?1, ?2, ?3, ?4, ?5)'
+      ).bind(game, cleanName, cleanScore, cleanOwner, Date.now()).run();
+    }
 
     const { results } = await env.DB.prepare(
       'SELECT name, score FROM scores WHERE game = ?1 ORDER BY score DESC, created_at ASC LIMIT 10'

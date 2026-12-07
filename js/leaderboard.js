@@ -12,6 +12,42 @@ const Leaderboard = (function () {
 
   let overlay, modalBody;
 
+  // Identifies this player so a resubmit updates their own row instead of
+  // adding a duplicate: prefer the logged-in account, else a persistent
+  // per-browser id stored in localStorage.
+  function getOwnerId() {
+    try {
+      const session = localStorage.getItem('miniarcade_session');
+      if (session) {
+        const { username } = JSON.parse(session);
+        if (username) return 'u:' + username;
+      }
+    } catch (e) {}
+    try {
+      let cid = localStorage.getItem('lb_client_id');
+      if (!cid) {
+        cid = (crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2)));
+        localStorage.setItem('lb_client_id', cid);
+      }
+      return 'd:' + cid;
+    } catch (e) {
+      return 'd:anon';
+    }
+  }
+
+  function getSavedName() {
+    try {
+      const session = localStorage.getItem('miniarcade_session');
+      if (session) {
+        const { username } = JSON.parse(session);
+        if (username) return username;
+      }
+      return localStorage.getItem('lb_last_name') || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
   function ensureOverlay() {
     if (overlay) return overlay;
     overlay = el('div', 'lb-overlay');
@@ -75,6 +111,13 @@ const Leaderboard = (function () {
       input.maxLength = 20;
       input.className = 'lb-name-input';
       input.placeholder = I18N.t('lb_name_placeholder', 'Your name');
+      input.value = getSavedName();
+      // Keep every keystroke (notably Space) from also reaching the game's
+      // own document-level key handlers, which would otherwise restart the
+      // game while the player is just trying to type their name.
+      input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') btn.click(); });
+      input.addEventListener('keyup', (e) => e.stopPropagation());
+      input.addEventListener('keypress', (e) => e.stopPropagation());
       row.appendChild(input);
 
       const btn = el('button', 'lb-submit-btn', I18N.t('lb_submit', 'Submit'));
@@ -97,7 +140,7 @@ const Leaderboard = (function () {
           const res = await fetch('/api/leaderboard', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ game: gameId, name, score: pendingScore }),
+            body: JSON.stringify({ game: gameId, name, score: pendingScore, owner: getOwnerId() }),
           });
           const data = await res.json();
           if (data.error) {
@@ -105,6 +148,7 @@ const Leaderboard = (function () {
             btn.disabled = false;
             return;
           }
+          try { localStorage.setItem('lb_last_name', name); } catch (e) {}
           renderRows(list, data.scores);
           box.remove();
           if (typeof SFX !== 'undefined' && SFX.success) SFX.success();
