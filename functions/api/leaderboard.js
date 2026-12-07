@@ -6,6 +6,30 @@ const ALLOWED_GAMES = new Set([
   'snake', '2048', 'dino', 'flappy', 'tetris', 'memory', '8bitchallenge', 'geometry',
 ]);
 
+// Self-healing schema: creates the tables this endpoint needs if a manual
+// migration hasn't been run yet (or only ran partially). CREATE TABLE/INDEX
+// IF NOT EXISTS is a cheap no-op once the schema is already in place.
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady || !env.DB) return;
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS scores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      game TEXT NOT NULL,
+      name TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_game_score ON scores (game, score DESC)'),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS score_rate_limit (
+      ip TEXT PRIMARY KEY,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      window_start INTEGER NOT NULL
+    )`),
+  ]);
+  schemaReady = true;
+}
+
 async function checkRateLimit(env, ip, maxAttempts, windowMs) {
   if (!ip || !env.DB) return { allowed: true };
   const now = Date.now();
@@ -28,6 +52,7 @@ async function checkRateLimit(env, ip, maxAttempts, windowMs) {
 export async function onRequestGet({ request, env }) {
   const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
   try {
+    await ensureSchema(env);
     const game = (new URL(request.url).searchParams.get('game') || '').trim();
     if (!ALLOWED_GAMES.has(game)) return Response.json({ error: 'Unknown game.' }, { status: 400, headers });
 
@@ -44,6 +69,7 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost({ request, env }) {
   const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
   try {
+    await ensureSchema(env);
     const { game, name, score } = await request.json();
     if (!ALLOWED_GAMES.has(game)) return Response.json({ error: 'Unknown game.' }, { status: 400, headers });
 
