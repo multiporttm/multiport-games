@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Picnic Basket Packing - Multiport Games</title>
+<meta name="description" content="Play Picnic Basket Packing free online — Drag sandwiches, fruit, a thermos and more into a picnic basket's grid before time runs out, packing everything on the list as efficiently as you can.">
+<link rel="canonical" href="https://games.multiportllc.com/games/picnicbasketpacking">
+<meta property="og:title" content="Picnic Basket Packing - Multiport Games">
+<meta property="og:description" content="Drag sandwiches, fruit, a thermos and more into a picnic basket's grid before time runs out, packing everything on the list as efficiently as you can.">
+<meta property="og:url" content="https://games.multiportllc.com/games/picnicbasketpacking">
+<meta property="og:type" content="website">
+<meta property="og:image" content="../thumbs/picnicbasketpacking.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Picnic Basket Packing - Multiport Games">
+<meta name="twitter:description" content="Drag sandwiches, fruit, a thermos and more into a picnic basket's grid before time runs out, packing everything on the list as efficiently as you can.">
+<meta name="twitter:image" content="../thumbs/picnicbasketpacking.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Picnic Basket Packing","description":"Play Picnic Basket Packing free online instantly. Drag sandwiches, fruit, a thermos and more into a picnic basket's grid before time runs out, packing everything on the list as efficiently as you can. No download or signup required.","genre":"Casual","url":"https://games.multiportllc.com/games/picnicbasketpacking","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#2e4d2a}
+#wrap{padding:10px;display:flex;flex-direction:column;align-items:center}
+#ui{display:flex;gap:16px;color:#fff6d8;font-weight:700;font-size:1rem;margin-bottom:10px;flex-wrap:wrap;justify-content:center}
+canvas{border-radius:14px;touch-action:none;display:block;max-width:100%;background:linear-gradient(#5c8a4a,#3a6030)}
+#msg{margin-top:8px;color:#fff6d8;font-weight:700;min-height:1.3em;text-align:center}
+#restart{margin-top:10px;padding:8px 20px;background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.25);border-radius:10px;cursor:pointer;font-family:inherit;font-weight:600}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn" data-i18n="back_btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle" aria-label="Toggle sound"></button>
+  </div>
+  <div class="game-title" data-i18n="game_title">🧺 Picnic Basket Packing</div>
+  <div class="game-frame">
+    <div id="wrap">
+      <div id="ui">
+        <span id="round-label"></span>
+        <span id="time-label"></span>
+        <span id="score-label"></span>
+        <span id="best-label"></span>
+      </div>
+      <canvas id="canvas" width="400" height="560"></canvas>
+      <div id="msg"></div>
+      <button id="restart" data-i18n="restart_btn">Restart</button>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Drag every item from the tray into the basket's grid above it before the timer runs out. Items can't overlap, so plan your layout. Tap an item in the tray (without dragging it) to rotate it if it doesn't fit. Pack everything on the list to clear the round — leaving less empty space in the basket earns a bigger efficiency bonus.</div>
+</div>
+<script>
+(function(){
+'use strict';
+var ID='picnicbasketpacking';
+var HSKEY=ID+'_highscore';
+var canvas=document.getElementById('canvas');
+var ctx=canvas.getContext('2d');
+var W=canvas.width,H=canvas.height;
+
+function t(k,f){ return (window.I18N?I18N.t(k,f):f); }
+
+var roundLabel=document.getElementById('round-label');
+var timeLabel=document.getElementById('time-label');
+var scoreLabel=document.getElementById('score-label');
+var bestLabel=document.getElementById('best-label');
+var msg=document.getElementById('msg');
+var restartBtn=document.getElementById('restart');
+
+var best=parseFloat(localStorage.getItem(HSKEY)||'0')||0;
+
+var COLS=5,ROWS=4;
+var CELL=56;
+var GRID_X=(W-COLS*CELL)/2, GRID_Y=70;
+var TRAY_Y=GRID_Y+ROWS*CELL+30;
+
+var TYPES=[
+  {key:'sandwich',emoji:'🥪',w:2,h:1},
+  {key:'apple',emoji:'🍎',w:1,h:1},
+  {key:'grapes',emoji:'🍇',w:1,h:1},
+  {key:'cheese',emoji:'🧀',w:1,h:1},
+  {key:'thermos',emoji:'🧃',w:1,h:2},
+  {key:'plate',emoji:'🍽️',w:1,h:1},
+  {key:'blanket',emoji:'🏁',w:2,h:2},
+  {key:'bread',emoji:'🍞',w:1,h:2},
+  {key:'cookie',emoji:'🍪',w:1,h:1},
+  {key:'wine',emoji:'🍷',w:1,h:2}
+];
+
+var round,score,timeLeft,over,items,occ,dragItem,dragDX,dragDY,downX,downY,downT,moved;
+
+function resetGame(){
+  round=1;score=0;over=false;
+  best=parseFloat(localStorage.getItem(HSKEY)||'0')||0;
+  msg.textContent='';
+  startRound();
+  updateUI();
+}
+
+function makeOcc(){
+  var g=[];
+  for(var y=0;y<ROWS;y++){var row=[];for(var x=0;x<COLS;x++)row.push(false);g.push(row);}
+  return g;
+}
+
+function startRound(){
+  occ=makeOcc();
+  items=[];
+  var maxCells=Math.min(COLS*ROWS-2, 12+round*2);
+  var used=0;
+  var count=Math.min(10,4+round);
+  var guard=0;
+  while(items.length<count && guard<60){
+    guard++;
+    var def=TYPES[Math.floor(Math.random()*TYPES.length)];
+    var area=def.w*def.h;
+    if(used+area>maxCells)continue;
+    used+=area;
+    items.push({key:def.key,emoji:def.emoji,w:def.w,h:def.h,placed:false,x:0,y:0,dragging:false});
+  }
+  timeLeft=Math.max(22,46-round*2);
+  layoutTray();
+  dragItem=null;
+}
+
+function layoutTray(){
+  var unplaced=items.filter(function(i){return !i.placed;});
+  var perRow=4;
+  var cw=70,chh=70;
+  var startX=(W-Math.min(perRow,unplaced.length)*cw)/2+cw/2;
+  for(var i=0;i<unplaced.length;i++){
+    var col=i%perRow, rowI=Math.floor(i/perRow);
+    unplaced[i].trayX=startX+col*cw+ (col===0&&unplaced.length<perRow? (perRow-unplaced.length)*cw/2 :0);
+    unplaced[i].trayY=TRAY_Y+30+rowI*chh;
+    if(!unplaced[i].dragging){
+      unplaced[i].x=unplaced[i].trayX;
+      unplaced[i].y=unplaced[i].trayY;
+    }
+  }
+}
+
+function updateUI(){
+  roundLabel.textContent=t('round_label','Round: {n}').replace('{n}',round);
+  timeLabel.textContent=t('time_label','Time: {n}s').replace('{n}',Math.ceil(timeLeft));
+  scoreLabel.textContent=t('score_label','Score: {n}').replace('{n}',score);
+  bestLabel.textContent=t('best_label','Best: {n}').replace('{n}',best);
+}
+
+function canPlace(item,gx,gy){
+  if(gx<0||gy<0||gx+item.w>COLS||gy+item.h>ROWS)return false;
+  for(var y=gy;y<gy+item.h;y++){
+    for(var x=gx;x<gx+item.w;x++){
+      if(occ[y][x])return false;
+    }
+  }
+  return true;
+}
+
+function setOcc(item,gx,gy,val){
+  for(var y=gy;y<gy+item.h;y++){
+    for(var x=gx;x<gx+item.w;x++){
+      occ[y][x]=val;
+    }
+  }
+}
+
+function checkAllPlaced(){
+  if(items.every(function(i){return i.placed;})){
+    finishRound();
+  }
+}
+
+function finishRound(){
+  var filled=0;
+  items.forEach(function(i){filled+=i.w*i.h;});
+  var efficiency=filled/(COLS*ROWS);
+  var bonus=Math.round(efficiency*60)+Math.round(timeLeft);
+  score+=40+bonus;
+  if(typeof SFX!=='undefined'&&SFX.success)SFX.success();
+  round++;
+  msg.textContent=t('round_done_msg','Basket packed! +{n}').replace('{n}',40+bonus);
+  updateUI();
+  setTimeout(function(){
+    if(!over){startRound();msg.textContent='';updateUI();}
+  },900);
+}
+
+function endGame(){
+  over=true;
+  if(typeof SFX!=='undefined'&&SFX.fail)SFX.fail();
+  var txt=t('timeup_msg','Time ran out!');
+  if(score>best){
+    best=score;
+    try{localStorage.setItem(HSKEY,String(best));}catch(e){}
+    txt+=' '+t('new_best_suffix','New best score!');
+  }
+  msg.textContent=txt;
+  updateUI();
+}
+
+function gridToPx(gx,gy){
+  return {x:GRID_X+gx*CELL, y:GRID_Y+gy*CELL};
+}
+
+function pxToGrid(px,py){
+  return {gx:Math.round((px-GRID_X)/CELL), gy:Math.round((py-GRID_Y)/CELL)};
+}
+
+function hitTestTray(px,py){
+  var unplaced=items.filter(function(i){return !i.placed;});
+  for(var i=unplaced.length-1;i>=0;i--){
+    var it=unplaced[i];
+    var w=it.w*44, h=it.h*44;
+    if(px>=it.x-w/2&&px<=it.x+w/2&&py>=it.y-h/2&&py<=it.y+h/2)return it;
+  }
+  return null;
+}
+
+function canvasPos(e){
+  var r=canvas.getBoundingClientRect();
+  var cx=(e.touches&&e.touches[0]?e.touches[0].clientX:e.clientX);
+  var cy=(e.touches&&e.touches[0]?e.touches[0].clientY:e.clientY);
+  return {x:(cx-r.left)*(W/r.width), y:(cy-r.top)*(H/r.height)};
+}
+
+canvas.addEventListener('pointerdown',function(e){
+  if(over)return;
+  e.preventDefault();
+  var p=canvasPos(e);
+  var it=hitTestTray(p.x,p.y);
+  if(it){
+    dragItem=it;
+    dragItem.dragging=true;
+    downX=p.x;downY=p.y;downT=Date.now();moved=false;
+    dragDX=p.x-it.x;dragDY=p.y-it.y;
+    try{canvas.setPointerCapture(e.pointerId);}catch(err){}
+  }
+});
+canvas.addEventListener('pointermove',function(e){
+  if(!dragItem)return;
+  e.preventDefault();
+  var p=canvasPos(e);
+  if(Math.abs(p.x-downX)>6||Math.abs(p.y-downY)>6)moved=true;
+  dragItem.x=p.x-dragDX;
+  dragItem.y=p.y-dragDY;
+});
+canvas.addEventListener('pointerup',function(e){
+  if(!dragItem)return;
+  e.preventDefault();
+  var it=dragItem;
+  var dt=Date.now()-downT;
+  if(!moved&&dt<350){
+    var tmp=it.w;it.w=it.h;it.h=tmp;
+    if(typeof SFX!=='undefined'&&SFX.click)SFX.click();
+    it.dragging=false;
+    layoutTray();
+    dragItem=null;
+    return;
+  }
+  var g=pxToGrid(it.x-it.w*CELL/2,it.y-it.h*CELL/2);
+  if(canPlace(it,g.gx,g.gy)){
+    setOcc(it,g.gx,g.gy,true);
+    it.placed=true;
+    var pos=gridToPx(g.gx,g.gy);
+    it.x=pos.x+it.w*CELL/2;
+    it.y=pos.y+it.h*CELL/2;
+    if(typeof SFX!=='undefined'&&SFX.point)SFX.point();
+    checkAllPlaced();
+  }else{
+    if(typeof SFX!=='undefined'&&SFX.error)SFX.error();
+  }
+  it.dragging=false;
+  dragItem=null;
+  layoutTray();
+});
+canvas.addEventListener('pointercancel',function(){
+  if(dragItem){dragItem.dragging=false;dragItem=null;layoutTray();}
+});
+
+function drawGrid(){
+  ctx.fillStyle='#caa05a';
+  ctx.fillRect(GRID_X-10,GRID_Y-10,COLS*CELL+20,ROWS*CELL+20);
+  for(var y=0;y<ROWS;y++){
+    for(var x=0;x<COLS;x++){
+      ctx.fillStyle=occ[y][x]?'rgba(255,255,255,0.08)':'rgba(255,255,255,0.18)';
+      ctx.fillRect(GRID_X+x*CELL+2,GRID_Y+y*CELL+2,CELL-4,CELL-4);
+    }
+  }
+  ctx.strokeStyle='rgba(90,60,20,0.6)';
+  ctx.lineWidth=2;
+  ctx.strokeRect(GRID_X,GRID_Y,COLS*CELL,ROWS*CELL);
+}
+
+function drawItem(it){
+  ctx.save();
+  ctx.translate(it.x,it.y);
+  var w=it.w*CELL-8,h=it.h*CELL-8;
+  if(!it.placed){w=it.w*44-6;h=it.h*44-6;}
+  ctx.fillStyle=it.dragging?'rgba(255,255,255,0.35)':'rgba(255,255,255,0.22)';
+  ctx.strokeStyle='rgba(255,255,255,0.5)';
+  ctx.lineWidth=2;
+  roundRect(-w/2,-h/2,w,h,8);
+  ctx.fill();ctx.stroke();
+  ctx.font=(Math.min(w,h)*0.6)+'px sans-serif';
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#000';
+  ctx.fillText(it.emoji,0,2);
+  ctx.restore();
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  var bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#5c8a4a');
+  bg.addColorStop(1,'#3a6030');
+  ctx.fillStyle=bg;
+  ctx.fillRect(0,0,W,H);
+
+  drawGrid();
+
+  ctx.fillStyle='rgba(255,255,255,0.85)';
+  ctx.font='14px sans-serif';
+  ctx.textAlign='center';
+  ctx.fillText(t('tray_label','Tray — drag items up into the basket'),W/2,TRAY_Y+6);
+
+  items.forEach(function(it){ if(!it.placed && it!==dragItem) drawItem(it); });
+  items.forEach(function(it){ if(it.placed) drawItem(it); });
+  if(dragItem)drawItem(dragItem);
+
+  if(over){
+    ctx.fillStyle='rgba(10,20,10,0.4)';
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+var lastT=null;
+function update(dt){
+  if(over)return;
+  timeLeft-=dt;
+  if(timeLeft<=0){
+    timeLeft=0;
+    endGame();
+  }
+  updateUI();
+}
+
+function loop(ts){
+  if(lastT==null)lastT=ts;
+  var dt=Math.min(0.05,(ts-lastT)/1000);
+  lastT=ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+restartBtn.addEventListener('click',resetGame);
+
+resetGame();
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
