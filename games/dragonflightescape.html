@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Dragon Flight Escape - Multiport Games</title>
+<meta name="description" content="Play Dragon Flight Escape free online — steer a fleeing dragon through a narrow canyon, dodge rock spires and flyers, and breathe fire to blast through blockages.">
+<link rel="canonical" href="https://games.multiportllc.com/games/dragonflightescape">
+<meta property="og:title" content="Dragon Flight Escape - Multiport Games">
+<meta property="og:description" content="Play Dragon Flight Escape free online — steer a fleeing dragon through a narrow canyon, dodge rock spires and flyers, and breathe fire to blast through blockages.">
+<meta property="og:url" content="https://games.multiportllc.com/games/dragonflightescape">
+<meta property="og:type" content="website">
+<meta property="og:image" content="../thumbs/dragonflightescape.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Dragon Flight Escape - Multiport Games">
+<meta name="twitter:description" content="Play Dragon Flight Escape free online — steer a fleeing dragon through a narrow canyon, dodge rock spires and flyers, and breathe fire to blast through blockages.">
+<meta name="twitter:image" content="../thumbs/dragonflightescape.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Dragon Flight Escape","description":"Steer a fleeing dragon through a narrow, twisting mountain canyon, dodging rock spires and rival flying creatures, and breathe fire on timed command to blast through blockages. Survive as long and as far as you can.","genre":"Action","url":"https://games.multiportllc.com/games/dragonflightescape","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#140a1c}
+#c{background:linear-gradient(to bottom,#2a1840,#120a1c);display:block;border-radius:8px;touch-action:none;width:100%;height:auto;}
+#ui{color:#ffd37a;font-size:1.05rem;font-weight:700;text-align:center;padding:8px}
+#fireBtn{position:fixed;}
+.ctl-row{display:flex;justify-content:center;gap:10px;margin-top:10px;}
+.ctl-btn{width:58px;height:48px;border-radius:12px;border:none;background:linear-gradient(160deg,#ff8a3d,#b5420c);color:#2a0d00;font-weight:800;font-size:1.1rem;box-shadow:0 4px 0 rgba(0,0,0,.35);}
+.ctl-btn:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35);}
+#fireRow .ctl-btn{background:linear-gradient(160deg,#ffce54,#c9500f);width:120px;}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle" aria-label="Toggle sound"></button>
+  </div>
+  <div class="game-title">🐉 Dragon Flight Escape</div>
+  <div class="game-frame">
+    <div id="ui">Distance: 0m | Best: 0m</div>
+    <canvas id="c" width="800" height="420"></canvas>
+    <div class="ctl-row">
+      <button class="ctl-btn" id="btnUp">▲</button>
+      <button class="ctl-btn" id="btnDown">▼</button>
+      <button class="ctl-btn" id="btnLeft">◀</button>
+      <button class="ctl-btn" id="btnRight">▶</button>
+    </div>
+    <div class="ctl-row" id="fireRow">
+      <button class="ctl-btn" id="btnFire">🔥 Fire Breath</button>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Steer the dragon with <b>Arrow keys / WASD</b> (or the on-screen ▲▼◀▶ buttons) to weave through the narrow canyon, dodging rock spires and rival flying creatures. Press <b>Space</b> or the <b>🔥 Fire Breath</b> button to breathe fire and blast through glowing weak-point blockages in your path. Survive as long and as far as you can — the canyon gets tighter and faster the further you fly.</div>
+</div>
+<script>
+(function(){
+'use strict';
+var ID='dragonflightescape';
+var HSKEY=ID+'_highscore';
+function t(k,f){ return (window.I18N?I18N.t(k,f):f); }
+
+var c=document.getElementById('c'),ctx=c.getContext('2d');
+var ui=document.getElementById('ui');
+var W=c.width,H=c.height;
+
+var best=parseInt(localStorage.getItem(HSKEY)||'0',10);
+
+var dragon={x:120,y:H/2,vy:0,vx:0};
+var keys={up:false,down:false,left:false,right:false};
+var fireActive=false,fireCooldown=0;
+var obstacles=[];
+var distance=0,speed=4.4,started=false,gameOver=false;
+var lastTime=null,spawnTimer=0;
+
+function reset(){
+  dragon.x=120;dragon.y=H/2;dragon.vy=0;dragon.vx=0;
+  obstacles=[];distance=0;speed=4.4;started=false;gameOver=false;spawnTimer=0;fireCooldown=0;fireActive=false;
+}
+reset();
+
+function startGame(){ if(!started){started=true;SFX.click();} }
+
+function canyonBounds(x){
+  // narrowing, wavy canyon walls as a function of horizontal distance traveled
+  var base=H/2;
+  var wobble=Math.sin(x*0.004)*70+Math.sin(x*0.011)*30;
+  var narrow=Math.min(150,30+x*0.01);
+  var centerY=base+wobble*0.4;
+  var half=Math.max(70,150-narrow);
+  return {top:centerY-half,bottom:centerY+half};
+}
+
+function spawnObstacle(){
+  var dAhead=distance+W+60;
+  var b=canyonBounds(dAhead);
+  var kind=Math.random();
+  if(kind<0.45){
+    // rock spire from top or bottom
+    var fromTop=Math.random()<0.5;
+    var len=40+Math.random()*60;
+    obstacles.push({type:'spire',x:W+40,fromTop:fromTop,len:len,bounds:b,breakable:false});
+  } else if(kind<0.75){
+    // flying creature
+    obstacles.push({type:'flyer',x:W+40,y:b.top+30+Math.random()*(b.bottom-b.top-60),vy:(Math.random()-0.5)*1.6,breakable:false});
+  } else {
+    // fire-breakable blockage across the canyon
+    var cy=(b.top+b.bottom)/2+(Math.random()-0.5)*40;
+    obstacles.push({type:'wall',x:W+40,y:cy,h:60,bounds:b,breakable:true,broken:false});
+  }
+}
+
+function tryFire(){
+  if(fireCooldown>0)return;
+  fireActive=true;
+  fireCooldown=900;
+  SFX.powerup();
+  setTimeout(function(){fireActive=false;},260);
+}
+
+function update(dt){
+  if(!started||gameOver)return;
+  distance+=speed*dt*0.06;
+  speed=Math.min(10,4.4+distance*0.0009);
+  if(fireCooldown>0)fireCooldown-=dt;
+
+  var ACC=0.9;
+  if(keys.up)dragon.vy-=ACC;
+  if(keys.down)dragon.vy+=ACC;
+  if(!keys.up&&!keys.down)dragon.vy*=0.85;
+  dragon.vy=Math.max(-9,Math.min(9,dragon.vy));
+  dragon.y+=dragon.vy*dt*0.09;
+
+  if(keys.left)dragon.vx-=ACC*0.5;
+  if(keys.right)dragon.vx+=ACC*0.5;
+  if(!keys.left&&!keys.right)dragon.vx*=0.85;
+  dragon.vx=Math.max(-4,Math.min(4,dragon.vx));
+  dragon.x+=dragon.vx*dt*0.08;
+  dragon.x=Math.max(60,Math.min(260,dragon.x));
+
+  var b=canyonBounds(distance+dragon.x);
+  if(dragon.y<b.top+16||dragon.y>b.bottom-16){
+    crash();
+    return;
+  }
+
+  spawnTimer-=dt;
+  if(spawnTimer<=0){
+    spawnObstacle();
+    spawnTimer=Math.max(480,900-distance*0.08);
+  }
+
+  for(var i=obstacles.length-1;i>=0;i--){
+    var o=obstacles[i];
+    o.x-=speed*dt*0.18;
+    if(o.type==='flyer'){
+      o.y+=o.vy*dt*0.05;
+      var ob=canyonBounds(distance+o.x);
+      if(o.y<ob.top+20)o.vy=Math.abs(o.vy);
+      if(o.y>ob.bottom-20)o.vy=-Math.abs(o.vy);
+    }
+    if(o.x<-60){obstacles.splice(i,1);continue;}
+    var dx=o.x-dragon.x;
+    var dy=(o.type==='flyer'?o.y:(o.type==='spire'?(o.fromTop?o.bounds.top+o.len/2:o.bounds.bottom-o.len/2):o.y))-dragon.y;
+    var nearX=Math.abs(dx)<34;
+    if(o.type==='wall'&&!o.broken){
+      if(nearX&&fireActive){
+        o.broken=true;
+        SFX.hit();
+        distance+=0; // no penalty
+        continue;
+      }
+      if(nearX&&Math.abs(dy)<o.h/2+14){
+        crash();return;
+      }
+    } else if(o.type==='spire'){
+      var top=o.fromTop?o.bounds.top:o.bounds.bottom-o.len;
+      var bot=o.fromTop?o.bounds.top+o.len:o.bounds.bottom;
+      if(nearX&&dragon.y>top-14&&dragon.y<bot+14){
+        crash();return;
+      }
+    } else if(o.type==='flyer'){
+      if(nearX&&Math.abs(dy)<26){
+        crash();return;
+      }
+    }
+  }
+}
+
+function crash(){
+  gameOver=true;
+  SFX.hurt();
+  SFX.lose();
+  var m=Math.round(distance/4);
+  if(m>best){best=m;try{localStorage.setItem(HSKEY,String(best));}catch(e){}}
+}
+
+function drawDragon(){
+  ctx.save();
+  ctx.translate(dragon.x,dragon.y);
+  ctx.rotate(dragon.vy*0.025);
+  ctx.fillStyle='#4fd17a';
+  ctx.beginPath();
+  ctx.ellipse(0,0,30,14,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle='#2f9e58';
+  ctx.beginPath();
+  ctx.moveTo(-10,-8);ctx.lineTo(-30,-22);ctx.lineTo(-6,2);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#ffd37a';
+  ctx.beginPath();ctx.arc(22,-4,4,0,Math.PI*2);ctx.fill();
+  if(fireActive){
+    ctx.fillStyle='rgba(255,140,30,.9)';
+    ctx.beginPath();
+    ctx.moveTo(30,0);ctx.lineTo(70,-10);ctx.lineTo(90,0);ctx.lineTo(70,10);ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  // canyon walls
+  ctx.fillStyle='#3a2050';
+  ctx.beginPath();ctx.moveTo(0,0);
+  for(var x=0;x<=W;x+=20){
+    var b=canyonBounds(distance+x);
+    ctx.lineTo(x,b.top);
+  }
+  ctx.lineTo(W,0);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(0,H);
+  for(var x2=0;x2<=W;x2+=20){
+    var b2=canyonBounds(distance+x2);
+    ctx.lineTo(x2,b2.bottom);
+  }
+  ctx.lineTo(W,H);ctx.closePath();ctx.fill();
+
+  obstacles.forEach(function(o){
+    if(o.type==='spire'){
+      ctx.fillStyle='#6b4a33';
+      if(o.fromTop){
+        ctx.fillRect(o.x-16,o.bounds.top,32,o.len);
+      } else {
+        ctx.fillRect(o.x-16,o.bounds.bottom-o.len,32,o.len);
+      }
+    } else if(o.type==='flyer'){
+      ctx.font='26px Arial';
+      ctx.textAlign='center';
+      ctx.fillText('🦇',o.x,o.y+10);
+    } else if(o.type==='wall'&&!o.broken){
+      ctx.fillStyle='rgba(255,210,80,.85)';
+      ctx.fillRect(o.x-10,o.y-o.h/2,20,o.h);
+    }
+  });
+
+  drawDragon();
+
+  if(!started){
+    ctx.fillStyle='rgba(255,255,255,0.9)';
+    ctx.font='bold 22px Arial';
+    ctx.textAlign='center';
+    ctx.fillText(t('dragon_start_hint','Press a direction key or button to fly'),W/2,H/2);
+  }
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,.72)';
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#ff5050';
+    ctx.font='bold 34px Arial';
+    ctx.textAlign='center';
+    ctx.fillText(t('game_over_title','GAME OVER'),W/2,H/2-16);
+    ctx.fillStyle='#fff';
+    ctx.font='18px Arial';
+    ctx.fillText(t('dragon_distance_label','Distance: {d}m | Best: {b}m').replace('{d}',Math.round(distance/4)).replace('{b}',best),W/2,H/2+18);
+    ctx.fillText(t('restart_hint_tap','Tap to play again'),W/2,H/2+46);
+  }
+
+  ui.textContent=t('dragon_ui','Distance: {d}m | Best: {b}m').replace('{d}',Math.round(distance/4)).replace('{b}',best);
+}
+
+function loop(ts){
+  if(lastTime===null)lastTime=ts;
+  var dt=Math.min(ts-lastTime,48);
+  lastTime=ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+var KEYDOWN={ArrowUp:'up',w:'up',W:'up',ArrowDown:'down',s:'down',S:'down',ArrowLeft:'left',a:'left',A:'left',ArrowRight:'right',d:'right',D:'right'};
+document.addEventListener('keydown',function(e){
+  if(e.key===' '){e.preventDefault();if(!started){startGame();}else if(gameOver){reset();}else{tryFire();}return;}
+  var dir=KEYDOWN[e.key];
+  if(dir){
+    e.preventDefault();
+    if(!started){startGame();}
+    if(gameOver){reset();return;}
+    keys[dir]=true;
+  }
+});
+document.addEventListener('keyup',function(e){
+  var dir=KEYDOWN[e.key];
+  if(dir)keys[dir]=false;
+});
+
+function bindHold(el,dir){
+  el.addEventListener('pointerdown',function(e){
+    e.preventDefault();
+    if(!started){startGame();}
+    if(gameOver){reset();return;}
+    keys[dir]=true;
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(function(evt){
+    el.addEventListener(evt,function(){ keys[dir]=false; });
+  });
+}
+bindHold(document.getElementById('btnUp'),'up');
+bindHold(document.getElementById('btnDown'),'down');
+bindHold(document.getElementById('btnLeft'),'left');
+bindHold(document.getElementById('btnRight'),'right');
+
+document.getElementById('btnFire').addEventListener('pointerdown',function(e){
+  e.preventDefault();
+  if(!started){startGame();return;}
+  if(gameOver){reset();return;}
+  tryFire();
+});
+
+c.addEventListener('pointerdown',function(e){
+  if(!started){startGame();return;}
+  if(gameOver){reset();return;}
+});
+})();
+</script>
+</body></html>

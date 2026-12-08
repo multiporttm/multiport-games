@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Energy Blade Duel Arena - Multiport Games</title>
+<meta name="description" content="Play Energy Blade Duel Arena free online — read the telegraphed strike direction and parry with a matching timed input to win best-of duels against a faster AI opponent.">
+<link rel="canonical" href="https://games.multiportllc.com/games/lightsaberduelarena">
+<meta property="og:title" content="Energy Blade Duel Arena - Multiport Games">
+<meta property="og:description" content="Play Energy Blade Duel Arena free online — read the telegraphed strike direction and parry with a matching timed input to win best-of duels against a faster AI opponent.">
+<meta property="og:url" content="https://games.multiportllc.com/games/lightsaberduelarena">
+<meta property="og:type" content="website">
+<meta property="og:image" content="../thumbs/lightsaberduelarena.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Energy Blade Duel Arena - Multiport Games">
+<meta name="twitter:description" content="Play Energy Blade Duel Arena free online — read the telegraphed strike direction and parry with a matching timed input to win best-of duels against a faster AI opponent.">
+<meta name="twitter:image" content="../thumbs/lightsaberduelarena.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Energy Blade Duel Arena","description":"Duel an AI opponent with glowing energy blades. Read each telegraphed strike direction and parry with the matching timed input to counter-strike, then land your own hits before the round clock runs out. Win the best of several escalating rounds.","genre":"Action","url":"https://games.multiportllc.com/games/lightsaberduelarena","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/sound.js"></script>
+<script src="../js/i18n.js"></script>
+<style>
+body{background:#07070f}
+#c{background:radial-gradient(circle at 50% 35%,#15152a,#060608);display:block;border-radius:8px;touch-action:manipulation}
+#ui{color:#8ad7ff;font-size:1.05rem;font-weight:700;text-align:center;padding:8px}
+.ctl-row{display:flex;justify-content:center;gap:10px;margin-top:10px;}
+.ctl-btn{width:64px;height:52px;border-radius:12px;border:none;background:linear-gradient(160deg,#5ad1ff,#1a6fa8);color:#031420;font-weight:800;font-size:1.1rem;box-shadow:0 4px 0 rgba(0,0,0,.35);}
+.ctl-btn:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35);}
+</style></head><body>
+<div class="game-page">
+  <div class="game-topbar">
+    <a href="../" class="back-btn">← Back</a>
+    <button class="sfx-toggle" id="sfx-toggle" aria-label="Toggle sound"></button>
+  </div>
+  <div class="game-title">⚔️ Energy Blade Duel Arena</div>
+  <div class="game-frame">
+    <div id="ui">Round 1 | Wins: 0 - 0 | Best streak: 0</div>
+    <canvas id="c" width="800" height="320"></canvas>
+    <div class="ctl-row">
+      <button class="ctl-btn" id="btnLeft">◀</button>
+      <button class="ctl-btn" id="btnUp">▲</button>
+      <button class="ctl-btn" id="btnRight">▶</button>
+    </div>
+  </div>
+  <div class="game-instructions" data-i18n="instructions">Your opponent telegraphs each strike with a glowing arrow: <b>Left/A</b>, <b>Right/D</b>, or <b>Up/W</b> (overhead). Press the matching key (or on-screen ◀ ▲ ▶ button) just as the ring closes in to parry and counter-strike. Miss, mistime, or parry the wrong direction and you take a hit instead. Win the best of 5 rounds — the opponent gets faster and sneakier each round.</div>
+</div>
+<script>
+(function(){
+'use strict';
+var ID='lightsaberduelarena';
+var HSKEY=ID+'_highscore';
+function t(k,f){ return (window.I18N?I18N.t(k,f):f); }
+
+var c=document.getElementById('c'),ctx=c.getContext('2d');
+var ui=document.getElementById('ui');
+var W=c.width,H=c.height;
+var cx=W/2,cy=H/2;
+
+var best=parseInt(localStorage.getItem(HSKEY)||'0',10);
+
+var DIRS=['left','right','up'];
+var KEYMAP={ArrowLeft:'left',a:'left',A:'left',ArrowRight:'right',d:'right',D:'right',ArrowUp:'up',w:'up',W:'up'};
+
+var ROUNDS_TO_WIN=3;
+var playerWins=0,aiWins=0,round=1,streak=0;
+var health=3,aiHealth=3;
+var started=false,matchOver=false,roundTransition=false;
+var attack=null; // {dir,total,t,resolved}
+var elapsed=0,lastTime=null;
+
+function reset(){
+  playerWins=0;aiWins=0;round=1;streak=0;health=3;aiHealth=3;
+  started=false;matchOver=false;roundTransition=false;attack=null;elapsed=0;lastTime=null;
+}
+reset();
+
+function startGame(){ if(!started){started=true;SFX.click();scheduleAttack();} }
+
+function baseTelegraph(){
+  return Math.max(480,1250-round*90-streak*10);
+}
+
+function scheduleAttack(){
+  var dir=DIRS[Math.floor(Math.random()*DIRS.length)];
+  var total=baseTelegraph();
+  attack={dir:dir,total:total,t:0,resolved:false};
+}
+
+function onPlayerHit(){
+  health--;
+  streak=0;
+  SFX.hurt();
+  if(health<=0){
+    aiWins++;
+    SFX.lose();
+    endRound();
+  }
+}
+function onAiHit(){
+  aiHealth--;
+  streak++;
+  if(streak>best){best=streak;try{localStorage.setItem(HSKEY,String(best));}catch(e){}}
+  SFX.hit();
+  if(aiHealth<=0){
+    playerWins++;
+    SFX.win();
+    endRound();
+  }
+}
+
+function endRound(){
+  roundTransition=true;
+  attack=null;
+  setTimeout(function(){
+    if(playerWins>=ROUNDS_TO_WIN||aiWins>=ROUNDS_TO_WIN){
+      matchOver=true;
+      roundTransition=false;
+      return;
+    }
+    round++;
+    health=3;aiHealth=3;
+    roundTransition=false;
+    scheduleAttack();
+  },1100);
+}
+
+function tryParry(dir){
+  if(!started||matchOver||roundTransition||!attack||attack.resolved)return;
+  var progress=attack.t/attack.total;
+  if(dir!==attack.dir){
+    attack.resolved=true;
+    onPlayerHit();
+    attack=null;
+    if(!matchOver&&!roundTransition)scheduleAttack();
+    return;
+  }
+  if(progress>=0.6){
+    attack.resolved=true;
+    onAiHit();
+    attack=null;
+    if(!matchOver&&!roundTransition)scheduleAttack();
+  } else {
+    attack.resolved=true;
+    onPlayerHit();
+    attack=null;
+    if(!matchOver&&!roundTransition)scheduleAttack();
+  }
+}
+
+document.addEventListener('keydown',function(e){
+  if(['ArrowLeft','ArrowRight','ArrowUp','a','A','d','D','w','W',' '].indexOf(e.key)!==-1)e.preventDefault();
+  if(e.key===' '){ if(!started)startGame(); else if(matchOver)reset(); return; }
+  var dir=KEYMAP[e.key];
+  if(!dir)return;
+  if(!started){startGame();return;}
+  if(matchOver){reset();return;}
+  tryParry(dir);
+});
+
+function tapDir(dir){
+  if(!started){startGame();return;}
+  if(matchOver){reset();return;}
+  tryParry(dir);
+}
+c.addEventListener('click',function(e){
+  if(!started){startGame();return;}
+  if(matchOver){reset();return;}
+  var rect=c.getBoundingClientRect();
+  var x=(e.clientX-rect.left)*(W/rect.width);
+  var y=(e.clientY-rect.top)*(H/rect.height);
+  if(y<H*0.4)tapDir('up');
+  else if(x<W/2)tapDir('left');
+  else tapDir('right');
+});
+
+function bindBtn(el,dir){
+  el.addEventListener('click',function(e){ e.preventDefault(); tapDir(dir); });
+}
+bindBtn(document.getElementById('btnLeft'),'left');
+bindBtn(document.getElementById('btnUp'),'up');
+bindBtn(document.getElementById('btnRight'),'right');
+
+function update(dt){
+  if(!started||matchOver||roundTransition)return;
+  elapsed+=dt;
+  if(attack&&!attack.resolved){
+    attack.t+=dt;
+    if(attack.t>=attack.total){
+      attack.resolved=true;
+      onPlayerHit();
+      attack=null;
+      if(!matchOver&&!roundTransition)scheduleAttack();
+    }
+  }
+}
+
+function arrowPath(dir,size){
+  ctx.beginPath();
+  if(dir==='up'){
+    ctx.moveTo(0,-size);ctx.lineTo(size*0.7,size*0.4);ctx.lineTo(-size*0.7,size*0.4);
+  } else if(dir==='left'){
+    ctx.moveTo(-size,0);ctx.lineTo(size*0.4,-size*0.7);ctx.lineTo(size*0.4,size*0.7);
+  } else {
+    ctx.moveTo(size,0);ctx.lineTo(-size*0.4,-size*0.7);ctx.lineTo(-size*0.4,size*0.7);
+  }
+  ctx.closePath();
+}
+
+function drawFighter(x,color,flip){
+  ctx.save();
+  ctx.translate(x,cy+30);
+  ctx.scale(flip?-1:1,1);
+  ctx.fillStyle='#d8dce8';
+  ctx.fillRect(-14,-56,28,56);
+  ctx.fillStyle=color;
+  ctx.fillRect(10,-70,4,70);
+  ctx.shadowColor=color;
+  ctx.shadowBlur=14;
+  ctx.fillRect(10,-70,4,70);
+  ctx.shadowBlur=0;
+  ctx.restore();
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  drawFighter(cx-110,'#5ad1ff',false);
+  drawFighter(cx+110,'#ff5050',true);
+
+  if(attack&&!attack.resolved){
+    var progress=attack.t/attack.total;
+    var ringR=90-70*progress;
+    ctx.save();
+    ctx.translate(cx,cy-10);
+    ctx.strokeStyle=progress>=0.6?'#ff5050':'#5ad1ff';
+    ctx.lineWidth=4;
+    ctx.beginPath();
+    ctx.arc(0,0,Math.max(14,ringR),0,Math.PI*2);
+    ctx.stroke();
+    var offset=attack.dir==='left'?-120:attack.dir==='right'?120:0;
+    var offY=attack.dir==='up'?-110:0;
+    ctx.save();
+    ctx.translate(offset*(1-progress*0.6),offY*(1-progress*0.6));
+    ctx.fillStyle='#ff5050';
+    arrowPath(attack.dir,22);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  ctx.textAlign='center';
+  ctx.font='bold 16px Arial';
+  ctx.fillStyle='#8ad7ff';
+  ctx.fillText(t('duel_health_label','You: {h}  Opponent: {a}').replace('{h}',Math.max(0,health)).replace('{a}',Math.max(0,aiHealth)),cx,30);
+
+  if(!started){
+    ctx.fillStyle='rgba(255,255,255,0.85)';
+    ctx.font='bold 22px Arial';
+    ctx.fillText(t('duel_start_hint','Press a direction key to begin the duel'),W/2,H/2+90);
+  }
+  if(roundTransition&&!matchOver){
+    ctx.fillStyle='rgba(0,0,0,.6)';
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';
+    ctx.font='bold 26px Arial';
+    ctx.fillText(t('duel_round_end','Round {n} complete').replace('{n}',round),W/2,H/2);
+  }
+  if(matchOver){
+    ctx.fillStyle='rgba(0,0,0,.78)';
+    ctx.fillRect(0,0,W,H);
+    var youWon=playerWins>aiWins;
+    ctx.fillStyle=youWon?'#6bff8e':'#ff5050';
+    ctx.font='bold 30px Arial';
+    ctx.fillText(youWon?t('duel_win_title','VICTORY!'):t('duel_lose_title','DEFEATED'),W/2,H/2-16);
+    ctx.fillStyle='#fff';
+    ctx.font='18px Arial';
+    ctx.fillText(t('duel_score_label','Rounds: {p} - {a} | Best streak: {b}').replace('{p}',playerWins).replace('{a}',aiWins).replace('{b}',best),W/2,H/2+18);
+    ctx.fillText(t('restart_hint_tap','Tap to play again'),W/2,H/2+46);
+  }
+
+  ui.textContent=t('duel_ui','Round {r} | Wins: {p} - {a} | Best streak: {b}').replace('{r}',round).replace('{p}',playerWins).replace('{a}',aiWins).replace('{b}',best);
+}
+
+function loop(ts){
+  if(lastTime===null)lastTime=ts;
+  var dt=Math.min(ts-lastTime,48);
+  lastTime=ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
