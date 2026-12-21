@@ -17,6 +17,21 @@ class NonceInjector {
   }
 }
 
+const ANALYTICS_WEBSITE_ID = '7cc29d37-1ef9-4e99-977d-1c103a33a71b';
+
+class AnalyticsInjector {
+  constructor(nonce) {
+    this.nonce = nonce;
+  }
+  element(el) {
+    // Loads unconditionally by default. If a future settings toggle sets
+    // localStorage 'analytics_optout' to '1', this skips loading on the
+    // visitor's next page view.
+    const snippet = `<script nonce="${this.nonce}">(function(){try{if(localStorage.getItem('analytics_optout')!=='1'){var s=document.createElement('script');s.src='https://analytics.multiportllc.com/script.js';s.defer=true;s.setAttribute('data-website-id','${ANALYTICS_WEBSITE_ID}');document.head.appendChild(s);}}catch(e){}})();</script>`;
+    el.append(snippet, { html: true });
+  }
+}
+
 export async function onRequest(context) {
   const response = await context.next();
   const contentType = response.headers.get('content-type') || '';
@@ -24,12 +39,12 @@ export async function onRequest(context) {
 
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'unsafe-hashes' ${HANDLER_HASHES} https://cdn.counter.dev`,
+    `script-src 'self' 'nonce-${nonce}' 'unsafe-hashes' ${HANDLER_HASHES} https://analytics.multiportllc.com`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://files.scamadviser.com https://cdn.counter.dev",
+    "img-src 'self' data: blob: https://files.scamadviser.com",
     "font-src 'self' data:",
     "media-src 'self' blob:",
-    "connect-src 'self' https://cdn.counter.dev https://t.counter.dev",
+    "connect-src 'self' https://analytics.multiportllc.com",
     "frame-src 'none'",
     "worker-src 'self'",
     "manifest-src 'self'",
@@ -65,5 +80,6 @@ export async function onRequest(context) {
 
   return new HTMLRewriter()
     .on('script', new NonceInjector(nonce))
+    .on('head', new AnalyticsInjector(nonce))
     .transform(passthrough);
 }
