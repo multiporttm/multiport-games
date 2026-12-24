@@ -105,15 +105,24 @@ export async function onRequestPost({ request, env }) {
     if (!rl.allowed) return Response.json({ error: 'Too many submissions, try again later.' }, { status: 429, headers });
 
     // A row this same owner already has for this game gets updated in
-    // place; only a genuinely new player adds a new row.
+    // place, but only by a strictly higher score; a lower or equal score
+    // never replaces their best. Only a genuinely new player adds a row.
     const existing = cleanOwner
-      ? await env.DB.prepare('SELECT id FROM scores WHERE game = ?1 AND owner = ?2').bind(game, cleanOwner).first()
+      ? await env.DB.prepare('SELECT id, score FROM scores WHERE game = ?1 AND owner = ?2').bind(game, cleanOwner).first()
       : null;
 
+    let improved = true;
+    let best = cleanScore;
     if (existing) {
-      await env.DB.prepare(
-        'UPDATE scores SET name = ?1, score = ?2, created_at = ?3 WHERE id = ?4'
-      ).bind(cleanName, cleanScore, Date.now(), existing.id).run();
+      if (cleanScore > existing.score) {
+        // The score < ?2 guard keeps this safe if two submissions race.
+        await env.DB.prepare(
+          'UPDATE scores SET name = ?1, score = ?2, created_at = ?3 WHERE id = ?4 AND score < ?2'
+        ).bind(cleanName, cleanScore, Date.now(), existing.id).run();
+      } else {
+        improved = false;
+        best = existing.score;
+      }
     } else {
       await env.DB.prepare(
         'INSERT INTO scores (game, name, score, owner, created_at) VALUES (?1, ?2, ?3, ?4, ?5)'
@@ -124,7 +133,7 @@ export async function onRequestPost({ request, env }) {
       'SELECT name, score FROM scores WHERE game = ?1 ORDER BY score DESC, created_at ASC LIMIT 10'
     ).bind(game).all();
 
-    return Response.json({ success: true, scores: results || [] }, { headers });
+    return Response.json({ success: true, improved, best, scores: results || [] }, { headers });
   } catch (e) {
     return Response.json({ error: 'Server error.' }, { status: 500, headers });
   }

@@ -35,6 +35,19 @@ const Leaderboard = (function () {
     }
   }
 
+  // The best score this player has already put on the board for a game
+  // (remembered per game and per player id), or null if they never have.
+  function bestKey(gameId) { return 'lb_best:' + gameId + ':' + getOwnerId(); }
+  function getBest(gameId) {
+    try {
+      const v = localStorage.getItem(bestKey(gameId));
+      return v === null ? null : Number(v);
+    } catch (e) { return null; }
+  }
+  function setBest(gameId, score) {
+    try { localStorage.setItem(bestKey(gameId), String(score)); } catch (e) {}
+  }
+
   function getSavedName() {
     try {
       const session = localStorage.getItem('miniarcade_session');
@@ -150,6 +163,17 @@ const Leaderboard = (function () {
           }
           try { localStorage.setItem('lb_last_name', name); } catch (e) {}
           renderRows(list, data.scores);
+          if (data.improved === false) {
+            // The board already holds a higher score for this player (for
+            // example from another device); remember it so lower scores
+            // stop prompting, and don't claim a new submission.
+            setBest(gameId, data.best);
+            box.innerHTML = '';
+            box.appendChild(el('p', 'lb-submit-label',
+              I18N.t('lb_not_higher', 'Your best on the leaderboard is already higher: ') + data.best));
+            return;
+          }
+          setBest(gameId, pendingScore);
           box.remove();
           if (typeof SFX !== 'undefined' && SFX.success) SFX.success();
         } catch (e) {
@@ -192,6 +216,10 @@ const Leaderboard = (function () {
     mount(gameId);
     const btn = document.getElementById('lb-toggle');
     if (btn) btn.hidden = false;
+    // Only offer to submit a score that beats what this player already has
+    // on the board. Otherwise leave the trophy button available to view it.
+    const best = getBest(gameId);
+    if (best !== null && !(score > best)) return;
     buildBody(gameId, score);
     open();
   }
