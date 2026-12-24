@@ -116,24 +116,45 @@
   function show() { build(); overlay.classList.add('open'); input.focus(); load().catch(function () {}); }
   function hide() { overlay.classList.remove('open'); }
 
+  function render(items, heading) {
+    list.textContent = '';
+    status.textContent = heading;
+    items.forEach(function (d) {
+      var g = d.g, a = el('a', 'ai-card'); a.href = g.url || ('games/' + g.id);
+      if (g.url) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      a.style.setProperty('--c1', g.c1); a.style.setProperty('--c2', g.c2);
+      var tx = el('div', 'ai-txt');
+      tx.appendChild(el('div', 'ai-name', g.name));
+      tx.appendChild(el('div', 'ai-desc', d.text || ''));
+      a.appendChild(el('div', 'ai-ico', g.emoji)); a.appendChild(tx); list.appendChild(a);
+    });
+  }
+  var runId = 0;
   function run() {
     var q = input.value.trim(); list.textContent = '';
     if (!q) { status.textContent = 'Type what kind of game you are in the mood for.'; return; }
+    var my = ++runId;
     status.textContent = 'Searching ' + GAMES.length.toLocaleString() + ' games…';
     load().then(function () {
-      var r = search(q, 12);
-      list.textContent = '';
-      if (!r.length) { status.textContent = 'No close matches. Try different words, like a theme (space, farm, zombies) or a style (puzzle, racing, relaxing).'; return; }
-      status.textContent = 'Top ' + r.length + ' matches for “' + q + '”';
-      r.forEach(function (x) {
-        var g = x.d.g, a = el('a', 'ai-card'); a.href = g.url || ('games/' + g.id);
-        if (g.url) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-        a.style.setProperty('--c1', g.c1); a.style.setProperty('--c2', g.c2);
-        var ic = el('div', 'ai-ico', g.emoji); var tx = el('div', 'ai-txt');
-        tx.appendChild(el('div', 'ai-name', g.name));
-        tx.appendChild(el('div', 'ai-desc', x.d.text || ''));
-        a.appendChild(ic); a.appendChild(tx); list.appendChild(a);
-      });
+      if (my !== runId) return;
+      var r = search(q, 60);
+      if (!r.length) { list.textContent = ''; status.textContent = 'No close matches. Try different words, like a theme (space, farm, zombies) or a style (puzzle, racing, relaxing).'; return; }
+      var local = r.slice(0, 12).map(function (x) { return x.d; });
+      render(local, 'Top ' + local.length + ' matches for \u201c' + q + '\u201d \u2014 asking AI to refine\u2026');
+      var cands = r.map(function (x) { return { id: x.d.id, name: x.d.g.name, d: (x.d.text || '').slice(0, 140) }; });
+      var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 30000);
+      fetch('/api/ai-find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, candidates: cands }), signal: ctl.signal })
+        .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error('ai')); })
+        .then(function (data) {
+          if (my !== runId || !data.ids || !data.ids.length) throw new Error('none');
+          var byId = Object.create(null); r.forEach(function (x) { byId[x.d.id] = x.d; });
+          var picked = data.ids.filter(function (i) { return byId[i]; }).map(function (i) { return byId[i]; });
+          var rest = local.filter(function (d) { return picked.indexOf(d) === -1; }).slice(0, Math.max(0, 12 - picked.length));
+          var model = String(data.model || '').split('/').pop();
+          render(picked.concat(rest), 'Best matches for \u201c' + q + '\u201d \u2014 picked by AI (' + model + ')');
+        })
+        .catch(function () { if (my === runId) status.textContent = 'Top ' + local.length + ' matches for \u201c' + q + '\u201d'; })
+        .then(function () { clearTimeout(t); });
     }).catch(function () { status.textContent = 'Could not load the game index. Please try again.'; });
   }
 
