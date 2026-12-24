@@ -47,6 +47,14 @@ const Leaderboard = (function () {
   function setBest(gameId, score) {
     try { localStorage.setItem(bestKey(gameId), String(score)); } catch (e) {}
   }
+  // Whether this player's board entry already carries the boss crown.
+  function bossKey(gameId) { return 'lb_boss:' + gameId + ':' + getOwnerId(); }
+  function getBossBeaten(gameId) {
+    try { return localStorage.getItem(bossKey(gameId)) === '1'; } catch (e) { return false; }
+  }
+  function setBossBeaten(gameId) {
+    try { localStorage.setItem(bossKey(gameId), '1'); } catch (e) {}
+  }
 
   function getSavedName() {
     try {
@@ -91,6 +99,11 @@ const Leaderboard = (function () {
       const row = el('li', 'lb-row');
       row.appendChild(el('span', 'lb-rank', '#' + (i + 1)));
       row.appendChild(el('span', 'lb-name', s.name));
+      if (s.boss) {
+        const crown = el('span', 'lb-boss', '👑');
+        crown.title = I18N.t('lb_boss', 'Beat the boss');
+        row.appendChild(crown);
+      }
       row.appendChild(el('span', 'lb-score', String(s.score)));
       listEl.appendChild(row);
     });
@@ -107,7 +120,8 @@ const Leaderboard = (function () {
     }
   }
 
-  function buildBody(gameId, pendingScore) {
+  function buildBody(gameId, pendingScore, meta) {
+    const beatBoss = !!(meta && meta.boss);
     ensureOverlay();
     modalBody.innerHTML = '';
     modalBody.appendChild(el('h3', 'lb-heading', '🏆 ' + I18N.t('lb_title', 'Leaderboard')));
@@ -116,6 +130,7 @@ const Leaderboard = (function () {
 
     if (pendingScore !== undefined) {
       const box = el('div', 'lb-submit');
+      if (beatBoss) box.appendChild(el('p', 'lb-submit-label lb-boss-note', '👑 ' + I18N.t('lb_boss_beaten', 'You beat the boss!')));
       box.appendChild(el('p', 'lb-submit-label', I18N.t('lb_prompt', 'Submit your score to the leaderboard:')));
 
       const row = el('div', 'lb-submit-row');
@@ -153,7 +168,7 @@ const Leaderboard = (function () {
           const res = await fetch('/api/leaderboard', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ game: gameId, name, score: pendingScore, owner: getOwnerId() }),
+            body: JSON.stringify({ game: gameId, name, score: pendingScore, owner: getOwnerId(), boss: beatBoss }),
           });
           const data = await res.json();
           if (data.error) {
@@ -168,12 +183,16 @@ const Leaderboard = (function () {
             // example from another device); remember it so lower scores
             // stop prompting, and don't claim a new submission.
             setBest(gameId, data.best);
+            if (beatBoss) setBossBeaten(gameId);
             box.innerHTML = '';
             box.appendChild(el('p', 'lb-submit-label',
               I18N.t('lb_not_higher', 'Your best on the leaderboard is already higher: ') + data.best));
             return;
           }
-          setBest(gameId, pendingScore);
+          // data.best is the player's best after this submit (the new score,
+          // or their older higher one when only the boss crown was added).
+          setBest(gameId, data.best);
+          if (beatBoss) setBossBeaten(gameId);
           box.remove();
           if (typeof SFX !== 'undefined' && SFX.success) SFX.success();
         } catch (e) {
@@ -212,15 +231,18 @@ const Leaderboard = (function () {
     }
   }
 
-  function submit(gameId, score) {
+  // meta.boss === true marks a run in which the player beat the game's boss.
+  function submit(gameId, score, meta) {
     mount(gameId);
     const btn = document.getElementById('lb-toggle');
     if (btn) btn.hidden = false;
     // Only offer to submit a score that beats what this player already has
-    // on the board. Otherwise leave the trophy button available to view it.
+    // on the board, or a first boss win (to earn the crown). Otherwise leave
+    // the trophy button available to view the board.
     const best = getBest(gameId);
-    if (best !== null && !(score > best)) return;
-    buildBody(gameId, score);
+    const wantsCrown = !!(meta && meta.boss) && !getBossBeaten(gameId);
+    if (best !== null && !(score > best) && !wantsCrown) return;
+    buildBody(gameId, score, meta);
     open();
   }
 

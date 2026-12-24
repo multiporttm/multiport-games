@@ -4,6 +4,7 @@
 
 const ALLOWED_GAMES = new Set([
   'snake', '2048', 'dino', 'flappy', 'tetris', 'memory', '8bitchallenge', 'geometry',
+  'supersprint',
 ]);
 
 // Names containing any of these (case-insensitive) are rejected.
@@ -17,6 +18,7 @@ function isBlockedName(name) {
 // migration hasn't been run yet (or only ran partially). CREATE TABLE/INDEX
 // IF NOT EXISTS is a cheap no-op once the schema is already in place.
 let schemaReady = false;
+let hasBoss = false;
 async function ensureSchema(env) {
   if (schemaReady || !env.DB) return;
   await env.DB.batch([
@@ -44,7 +46,24 @@ async function ensureSchema(env) {
   try {
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scores_game_owner ON scores (game, owner)').run();
   } catch (e) {}
+  // scores.boss marks players who beat a game's boss (used by Super Sprint).
+  // Confirm the column really exists rather than trusting the ALTER, so a
+  // failed migration degrades to "no crowns" instead of breaking every board.
+  try {
+    await env.DB.prepare('ALTER TABLE scores ADD COLUMN boss INTEGER NOT NULL DEFAULT 0').run();
+  } catch (e) {}
+  try {
+    const info = await env.DB.prepare('PRAGMA table_info(scores)').all();
+    hasBoss = !!(info.results || []).some((c) => c.name === 'boss');
+  } catch (e) {
+    hasBoss = false;
+  }
   schemaReady = true;
+}
+
+function topScoresSql() {
+  return 'SELECT name, score' + (hasBoss ? ', boss' : '') +
+    ' FROM scores WHERE game = ?1 ORDER BY score DESC, created_at ASC LIMIT 10';
 }
 
 async function checkRateLimit(env, ip, maxAttempts, windowMs) {
@@ -73,9 +92,7 @@ export async function onRequestGet({ request, env }) {
     const game = (new URL(request.url).searchParams.get('game') || '').trim();
     if (!ALLOWED_GAMES.has(game)) return Response.json({ error: 'Unknown game.' }, { status: 400, headers });
 
-    const { results } = await env.DB.prepare(
-      'SELECT name, score FROM scores WHERE game = ?1 ORDER BY score DESC, created_at ASC LIMIT 10'
-    ).bind(game).all();
+    const { results } = await env.DB.prepare(topScoresSql()).bind(game).all();
 
     return Response.json({ scores: results || [] }, { headers });
   } catch (e) {
@@ -87,7 +104,7 @@ export async function onRequestPost({ request, env }) {
   const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
   try {
     await ensureSchema(env);
-    const { game, name, score, owner } = await request.json();
+    const { game, name, score, owner, boss } = await request.json();
     if (!ALLOWED_GAMES.has(game)) return Response.json({ error: 'Unknown game.' }, { status: 400, headers });
 
     const cleanName = (name || '').trim().slice(0, 20);
@@ -99,6 +116,9 @@ export async function onRequestPost({ request, env }) {
       return Response.json({ error: 'Invalid score.' }, { status: 400, headers });
 
     const cleanOwner = (typeof owner === 'string' ? owner : '').trim().slice(0, 100) || null;
+    // 1 when the player beat the game's boss on this run (only stored if the
+    // boss column exists).
+    const cleanBoss = hasBoss && (boss === true || boss === 1) ? 1 : 0;
 
     const ip = request.headers.get('CF-Connecting-IP') || '';
     const rl = await checkRateLimit(env, ip, 20, 60 * 60 * 1000);
@@ -108,30 +128,47 @@ export async function onRequestPost({ request, env }) {
     // place, but only by a strictly higher score; a lower or equal score
     // never replaces their best. Only a genuinely new player adds a row.
     const existing = cleanOwner
-      ? await env.DB.prepare('SELECT id, score FROM scores WHERE game = ?1 AND owner = ?2').bind(game, cleanOwner).first()
+      ? await env.DB.prepare(
+          'SELECT id, score' + (hasBoss ? ', boss' : '') + ' FROM scores WHERE game = ?1 AND owner = ?2'
+        ).bind(game, cleanOwner).first()
       : null;
 
     let improved = true;
     let best = cleanScore;
     if (existing) {
       if (cleanScore > existing.score) {
-        // The score < ?2 guard keeps this safe if two submissions race.
-        await env.DB.prepare(
-          'UPDATE scores SET name = ?1, score = ?2, created_at = ?3 WHERE id = ?4 AND score < ?2'
-        ).bind(cleanName, cleanScore, Date.now(), existing.id).run();
+        // The score < ?2 guard keeps this safe if two submissions race. The
+        // boss crown is sticky: once earned, a later run never removes it.
+        if (hasBoss) {
+          await env.DB.prepare(
+            'UPDATE scores SET name = ?1, score = ?2, created_at = ?3, ' +
+            'boss = CASE WHEN boss = 1 OR ?5 = 1 THEN 1 ELSE 0 END WHERE id = ?4 AND score < ?2'
+          ).bind(cleanName, cleanScore, Date.now(), existing.id, cleanBoss).run();
+        } else {
+          await env.DB.prepare(
+            'UPDATE scores SET name = ?1, score = ?2, created_at = ?3 WHERE id = ?4 AND score < ?2'
+          ).bind(cleanName, cleanScore, Date.now(), existing.id).run();
+        }
+      } else if (cleanBoss && !existing.boss) {
+        // First boss win, on a run that isn't a new best: keep the score,
+        // just record the crown.
+        await env.DB.prepare('UPDATE scores SET boss = 1 WHERE id = ?1').bind(existing.id).run();
+        best = existing.score;
       } else {
         improved = false;
         best = existing.score;
       }
+    } else if (hasBoss) {
+      await env.DB.prepare(
+        'INSERT INTO scores (game, name, score, owner, created_at, boss) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
+      ).bind(game, cleanName, cleanScore, cleanOwner, Date.now(), cleanBoss).run();
     } else {
       await env.DB.prepare(
         'INSERT INTO scores (game, name, score, owner, created_at) VALUES (?1, ?2, ?3, ?4, ?5)'
       ).bind(game, cleanName, cleanScore, cleanOwner, Date.now()).run();
     }
 
-    const { results } = await env.DB.prepare(
-      'SELECT name, score FROM scores WHERE game = ?1 ORDER BY score DESC, created_at ASC LIMIT 10'
-    ).bind(game).all();
+    const { results } = await env.DB.prepare(topScoresSql()).bind(game).all();
 
     return Response.json({ success: true, improved, best, scores: results || [] }, { headers });
   } catch (e) {
