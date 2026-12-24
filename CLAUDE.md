@@ -1,0 +1,75 @@
+# Multiport Games: notes for Claude
+
+Static site on Cloudflare Pages (games.multiportllc.com) with Pages Functions
+and a D1 database. About 5,125 hand-built HTML5 games. Development branch:
+`claude/mini-games-website-Nscyd`. Never open a PR unless asked. Never
+force-push or skip hooks. Stage explicit file lists, never `git add -A`.
+
+## Layout
+- `index.html`: homepage. Holds the `GAMES` array, categories, search, footer.
+- `games/<id>.html`: one self-contained game per file. `thumbs/<id>.jpg`: 512x512 thumbnail.
+- `sitemap.xml`: one `<url>` per game (insert before `</urlset>`, no duplicates).
+- `js/`: `sound.js` (SFX), `i18n.js` (I18N.t), `leaderboard.js`, `three.min.js`
+  (three.js r150 UMD, global `THREE`), `ai-finder.js` + `ai-index.json` (AI game finder).
+- `functions/_middleware.js`: security headers and CSP (per-request nonce), injects analytics.
+- `functions/api/*.js`: API routes (`leaderboard.js`, `ai-find.js`, bug reports, auth...). D1 binding is `env.DB`.
+- `languages/`: translations. New games may stay untranslated (English fallback).
+
+## Adding a game (checklist)
+1. Pick an id that is unused AND whose concept is not already in the catalog.
+   Id collisions are not enough: grep names and compare descriptions for the same core loop.
+2. Write `games/<id>.html` in house style:
+   - MPL 2.0 header comment, full `<head>` (title, description, canonical, OG/Twitter, VideoGame JSON-LD).
+   - Include `../css/style.css?v=8`, `../js/sound.js`, `../js/i18n.js` (and `../js/three.min.js` for WebGL).
+   - Skeleton: `.game-page > .game-topbar (a.back-btn + button#sfx-toggle) > .game-title`, `.game-frame`,
+     `.game-instructions[data-i18n="instructions"]`.
+   - All player-visible text through `I18N.t(key, fallback)`. High score key: `<id>_highscore`.
+   - Only call SFX names that exist in `js/sound.js` (click, coin, point, hit, hurt, jump, land, swoosh,
+     powerup, success, fail, win, lose, tick, select, error, catch, levelup).
+   - Original content only: no names, characters or assets from existing franchises.
+3. Create `thumbs/<id>.jpg` (512x512). Look at it: a missing-glyph "tofu" thumbnail is a real failure mode.
+4. Add `{ id:'x', name:'..', tag:'..', emoji:'..', c1:'#..', c2:'#..' }` to `GAMES` in `index.html`
+   (the array ends with `];` followed by `GAMES.sort(...)`), add the sitemap line.
+5. Bump the 8 hardcoded game-count strings in `index.html` (sed old total -> new total).
+   The About paragraph still says "3,634 games" and is stale.
+6. Validate: no duplicate ids, sitemap is valid XML with no duplicate `<loc>`, `manifest.json` parses,
+   inline JS passes `node --check`, game script passes `node --check`.
+7. Render it in headless Chromium (Playwright) and LOOK at screenshots. WebGL works via SwiftShader
+   (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`).
+
+## Categories
+`tag` is the primary category (skill, puzzle, action, arcade, sports, casual, racing, edu, 3d).
+`also:['..']` adds more. `CAT_IMPLIES` makes every `3d` game also appear in the
+"Visual Graphics" section automatically. Real-WebGL games should be tagged `3d`.
+The older `3d` games are hand-projected pseudo-3D on a 2D canvas, not real 3D.
+Players dislike fake 3D: when asked for 3D or "complex visual" games, use three.js.
+
+## Security / CSP rules (strict, enforced by `_middleware.js`)
+- Scripts: same-origin, nonce'd inline, plus an allow-list of exact inline handler hashes.
+  No external scripts or fonts, no `eval` / `new Function`, no inline handlers in game files
+  (use `addEventListener`).
+- Inline `onclick="..."` in `index.html` only works if its exact text hash is in `HANDLER_HASHES`
+  in `functions/_middleware.js`. Adding a new inline handler without its hash makes the button
+  silently do nothing. Prefer `addEventListener` for anything new.
+- Analytics is the owner's self-hosted instance, injected by the middleware. Do not add any
+  other analytics or trackers. Do not add third-party SDKs.
+- Never write secrets into the repo or into commits.
+
+## Leaderboard
+Games with boards are whitelisted in `ALLOWED_GAMES` in `functions/api/leaderboard.js`.
+Only a higher score replaces a player's old one. `supersprint` also records a sticky boss crown
+(`boss` column, added by a self-healing migration). Client: `Leaderboard.mount(id)` and
+`Leaderboard.submit(id, score, {boss})`. Names containing "atlas" or "bussa" are blocked.
+
+## AI game finder
+`js/ai-finder.js` ranks games in the browser from `js/ai-index.json` (name + description per game;
+regenerate it after adding games). `functions/api/ai-find.js` optionally refines the top 60 with
+Workers AI, trying models in order and falling back to local ranking. It needs a Pages binding
+named `AI`; without it the finder still works locally.
+
+## Gotchas learned the hard way
+- Verify thumbnails by eye; file existence is not enough.
+- The daily catalog-growth job runs in the cloud and pushes to the dev branch. Pull/rebase first,
+  and expect a rejected push if you also pushed from another place.
+- Cloudflare WAF challenges once blocked the whole site; do not broaden WAF rules without checking `/api/*`.
+- Browser cache can show a stale 403 after a WAF fix; hard refresh before debugging.
