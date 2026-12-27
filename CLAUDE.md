@@ -31,7 +31,8 @@ force-push or skip hooks. Stage explicit file lists, never `git add -A`.
 4. Add `{ id:'x', name:'..', tag:'..', emoji:'..', c1:'#..', c2:'#..' }` to `GAMES` in `index.html`
    (the array ends with `];` followed by `GAMES.sort(...)`), add the sitemap line.
 5. Bump the 8 hardcoded game-count strings in `index.html` (sed old total -> new total).
-   The About paragraph still says "3,634 games" and is stale.
+   Also update the comma-formatted count in the homepage intro paragraph (`<strong>5,137 games</strong>`):
+   it has a comma so the sed misses it, and Google quotes it in search results.
 6. Validate: no duplicate ids, sitemap is valid XML with no duplicate `<loc>`, `manifest.json` parses,
    inline JS passes `node --check`, game script passes `node --check`.
 7. Render it in headless Chromium (Playwright) and LOOK at screenshots. WebGL works via SwiftShader
