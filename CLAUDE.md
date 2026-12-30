@@ -68,6 +68,21 @@ regenerate it after adding games). `functions/api/ai-find.js` optionally refines
 Workers AI, trying models in order and falling back to local ranking. It needs a Pages binding
 named `AI`; without it the finder still works locally.
 
+## Homepage design (light theme) and first-visit welcome
+- The homepage uses `css/home.css`, scoped to `body.home` (light, white and red). NEVER restyle through
+  `css/style.css`: the ~4,900 game pages share it and are dark. Put homepage-only styles in `home.css`.
+- Phone first: header = logo + menu on row 1, search (with the "Ask AI" button inside it) on row 2.
+  Test at 390px wide; there must be no sideways scroll.
+- Categories live in a **Filters** panel (`#filter-panel`) opened by `#filter-btn`. The old `.cat-btn`
+  buttons (with their hashed inline handlers) are inside it. Filters: category, played/not played,
+  has a leaderboard (`LB_GAMES` in index.html; keep in step with `ALLOWED_GAMES` in the leaderboard API),
+  new (the last `NEW_COUNT` entries of the GAMES array, so ALWAYS APPEND new games at the END of the array),
+  and sort. New controls use `addEventListener`, never inline handlers (those need CSP hashes).
+- `welcome.html` is a one-time info page. The inline script in index.html's `<head>` sends a first-time
+  visitor there (flag `mp_welcomed` in localStorage, set when welcome loads). It never redirects bots
+  (user agent matching bot/crawl/spider/headless/preview) or URLs with `?cat=`, `?q=` or `?nowelcome`.
+  In automated tests set `localStorage.mp_welcomed='1'` or add `?nowelcome=1`.
+
 ## Gotchas learned the hard way
 - Verify thumbnails by eye; file existence is not enough.
 - The daily catalog-growth job runs in the cloud and pushes to the dev branch. Pull/rebase first,
