@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
   google_id TEXT UNIQUE,
+  multiport_id TEXT UNIQUE,
   created_at INTEGER NOT NULL
 );
 
