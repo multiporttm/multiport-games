@@ -11,7 +11,7 @@ export async function sendEmail(apiKey, { to, subject, html }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: 'Multiport Games <noreply@multiportllc.com>',
+        from: 'Multiport <noreply@multiportllc.com>',
         to: [to],
         subject,
         html,

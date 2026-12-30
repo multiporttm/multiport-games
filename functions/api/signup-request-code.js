@@ -49,10 +49,10 @@ export async function onRequestPost({ request, env }) {
 
     const sent = await sendEmail(env.RESEND_API_KEY, {
       to: trimmedEmail,
-      subject: `${code} is your Multiport Games verification code`,
+      subject: `${code} is your Multiport verification code`,
       html: `
         <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1a1a2e">
-          <div style="text-align:center;font-size:1.2rem;font-weight:800;margin-bottom:24px">Multiport<span style="color:#e94560">Games</span></div>
+          <div style="text-align:center;font-size:1.2rem;font-weight:800;margin-bottom:24px"><span style="color:#e94560">Multiport</span></div>
           <div style="background:#f7f7fa;border-radius:16px;padding:32px 24px;text-align:center">
             <p style="margin:0 0 8px;font-size:.95rem;color:#555">Verify your email to finish creating your account</p>
             <p style="margin:0 0 20px;font-size:.85rem;color:#888">Hi ${trimmedUsername}, enter this code to continue:</p>
