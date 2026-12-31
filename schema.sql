@@ -68,3 +68,11 @@ CREATE TABLE IF NOT EXISTS score_rate_limit (
   attempts INTEGER NOT NULL DEFAULT 0,
   window_start INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+  user_id INTEGER PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  subscribed_at INTEGER NOT NULL,
+  unsubscribed_at INTEGER,
+  last_issue TEXT
+);

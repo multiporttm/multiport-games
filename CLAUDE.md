@@ -89,6 +89,19 @@ named `AI`; without it the finder still works locally.
   (user agent matching bot/crawl/spider/headless/preview) or URLs with `?cat=`, `?q=` or `?nowelcome`.
   In automated tests set `localStorage.mp_welcomed='1'` or add `?nowelcome=1`.
 
+## Sign-in with Multiport and the newsletter
+- Accounts are shared with the sign-in site (oauth.multiportllc.com, repo multiporttm/mltplogin): it uses the same
+  `multiport-games-db`, so its `sub` IS `users.id` and every user has a real email.
+- Buttons go to `/api/auth/multiport/start` (sets a cookie, then redirects to EXACTLY
+  `https://oauth.multiportllc.com/connect?url=https%3A%2F%2Fgames.multiportllc.com%2F`; any other form hides the newsletter box).
+  People return to `/?multiport_code=CODE`; `functions/_middleware.js` hands that to `functions/_lib/multiport.js`,
+  which calls `/connect/verify` ONCE on the server. Only the verify answer is trusted (`newsletter:true`), never `multiport_newsletter=1` in the URL.
+- Subscribers: table `newsletter_subscribers` (user_id, token, ...). Email is read from `users` at send time.
+- Weekly email: `functions/api/newsletter/send.js` (needs `NEWSLETTER_SEND_KEY`, optional `NEWSLETTER_POSTAL_ADDRESS`),
+  triggered by the Worker in `workers/newsletter-cron/` (Pages cannot run schedules). Unsubscribe: `/api/newsletter/unsubscribe`
+  (GET confirms, POST unsubscribes; List-Unsubscribe + one-click headers are sent). New games must be appended at the END of GAMES:
+  the newsletter shows the last 6.
+
 ## Gotchas learned the hard way
 - Verify thumbnails by eye; file existence is not enough.
 - The daily catalog-growth job runs in the cloud and pushes to the dev branch. Pull/rebase first,
