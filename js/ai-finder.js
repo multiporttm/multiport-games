@@ -91,7 +91,7 @@
   function build() {
     if (overlay) return;
     overlay = el('div'); overlay.id = 'ai-overlay';
-    var box = el('div'); box.id = 'ai-modal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'AI game finder');
+    var box = el('div'); box.id = 'ai-modal'; if (document.body.classList.contains('home')) { box.className = 'glass'; box.setAttribute('data-glass', ''); } box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'AI game finder');
     box.appendChild(el('h2', null, '🤖 AI Game Finder'));
     box.appendChild(el('p', 'ai-sub', 'Describe the game you want and I\'ll find the closest matches in the catalog.'));
     var row = el('div', 'ai-row');
@@ -107,6 +107,7 @@
     list = el('div', 'ai-results'); box.appendChild(list);
     var close = el('button', 'ai-close', 'Close'); close.type = 'button'; box.appendChild(close);
     overlay.appendChild(box); document.body.appendChild(overlay);
+    if (window.LiquidGlass && box.className === 'glass') window.LiquidGlass.attach(box);
     go.addEventListener('click', run);
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') run(); e.stopPropagation(); });
     close.addEventListener('click', hide);

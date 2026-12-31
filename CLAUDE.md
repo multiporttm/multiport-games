@@ -78,6 +78,12 @@ named `AI`; without it the finder still works locally.
   has a leaderboard (`LB_GAMES` in index.html; keep in step with `ALLOWED_GAMES` in the leaderboard API),
   new (the last `NEW_COUNT` entries of the GAMES array, so ALWAYS APPEND new games at the END of the array),
   and sort. New controls use `addEventListener`, never inline handlers (those need CSP hashes).
+- **Liquid glass**: `css/liquid-glass.css` (class `glass`) + `js/liquid-glass.js` (attribute `data-glass`). Clear panels
+  with bright glossy rims. In Chromium browsers the script draws a displacement map per panel and uses it as an SVG
+  `backdrop-filter`, so the page behind genuinely bends near the edges; other browsers get clear glass (light blur,
+  boosted colour). Rules: set `--lg-blur` per element (small for buttons, about 9-12px for panels with text); never nest
+  a glass element inside another glass element (the inner one cannot see the page behind); use `overflow-x: clip`,
+  not `hidden`, on html/body or sticky headers stop sticking (style.css sets `hidden`, home.css overrides it).
 - `welcome.html` is a one-time info page. The inline script in index.html's `<head>` sends a first-time
   visitor there (flag `mp_welcomed` in localStorage, set when welcome loads). It never redirects bots
   (user agent matching bot/crawl/spider/headless/preview) or URLs with `?cat=`, `?q=` or `?nowelcome`.
