@@ -84,6 +84,11 @@ named `AI`; without it the finder still works locally.
   boosted colour). Rules: set `--lg-blur` per element (small for buttons, about 9-12px for panels with text); never nest
   a glass element inside another glass element (the inner one cannot see the page behind); use `overflow-x: clip`,
   not `hidden`, on html/body or sticky headers stop sticking (style.css sets `hidden`, home.css overrides it).
+- **No emoji in the interface.** Use the line icons in `js/icons.js` (`Icons.html('trophy')` in scripts, `<i data-i="trophy"></i>`
+  in markup; names are listed in the file). Never put an emoji in UI text, buttons, menus or translations, and keep the icon
+  OUTSIDE any element that has `data-i18n` (translations replace that element's text). `js/sound.js` and `js/leaderboard.js`
+  carry their own tiny inline SVGs because game pages do not load `icons.js`. Game cards use thumbnail images, not emoji.
+  (The `emoji` field in the GAMES array still feeds the thumbnail generator only.)
 - `welcome.html` is a one-time info page. The inline script in index.html's `<head>` sends a first-time
   visitor there (flag `mp_welcomed` in localStorage, set when welcome loads). It never redirects bots
   (user agent matching bot/crawl/spider/headless/preview) or URLs with `?cat=`, `?q=` or `?nowelcome`.

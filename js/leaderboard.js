@@ -3,6 +3,10 @@
 // until the player finishes a round, then opens a popup with the
 // leaderboard and a "submit your name" form.
 const Leaderboard = (function () {
+  // Small built-in icons (this file runs on game pages that do not load js/icons.js).
+  const SVG = (body) => '<svg width="1.15em" height="1.15em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-.2em">' + body + '</svg>';
+  const ICON_CROWN = SVG('<path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/>');
+  const ICON_TROPHY = SVG('<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a2 2 0 0 0 0 4h3M16 6h3a2 2 0 0 1 0 4h-3M12 13v4M9 20h6M10 17h4"/>');
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -100,7 +104,7 @@ const Leaderboard = (function () {
       row.appendChild(el('span', 'lb-rank', '#' + (i + 1)));
       row.appendChild(el('span', 'lb-name', s.name));
       if (s.boss) {
-        const crown = el('span', 'lb-boss', '👑');
+        const crown = el('span', 'lb-boss'); crown.innerHTML = ICON_CROWN;
         crown.title = I18N.t('lb_boss', 'Beat the boss');
         row.appendChild(crown);
       }
@@ -124,13 +128,13 @@ const Leaderboard = (function () {
     const beatBoss = !!(meta && meta.boss);
     ensureOverlay();
     modalBody.innerHTML = '';
-    modalBody.appendChild(el('h3', 'lb-heading', '🏆 ' + I18N.t('lb_title', 'Leaderboard')));
+    { const h3 = el('h3', 'lb-heading'); h3.innerHTML = ICON_TROPHY + ' '; h3.appendChild(document.createTextNode(I18N.t('lb_title', 'Leaderboard'))); modalBody.appendChild(h3); }
 
     const list = el('ol', 'lb-list');
 
     if (pendingScore !== undefined) {
       const box = el('div', 'lb-submit');
-      if (beatBoss) box.appendChild(el('p', 'lb-submit-label lb-boss-note', '👑 ' + I18N.t('lb_boss_beaten', 'You beat the boss!')));
+      if (beatBoss) { const bn = el('p', 'lb-submit-label lb-boss-note'); bn.innerHTML = ICON_CROWN + ' '; bn.appendChild(document.createTextNode(I18N.t('lb_boss_beaten', 'You beat the boss!'))); box.appendChild(bn); }
       box.appendChild(el('p', 'lb-submit-label', I18N.t('lb_prompt', 'Submit your score to the leaderboard:')));
 
       const row = el('div', 'lb-submit-row');
@@ -216,7 +220,7 @@ const Leaderboard = (function () {
     const btn = document.createElement('button');
     btn.id = 'lb-toggle';
     btn.className = 'sfx-toggle lb-toggle-btn';
-    btn.textContent = '🏆';
+    btn.innerHTML = ICON_TROPHY;
     btn.setAttribute('aria-label', 'Leaderboard');
     btn.hidden = true;
     btn.addEventListener('click', () => { buildBody(gameId); open(); });

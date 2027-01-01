@@ -96,15 +96,19 @@
 
   window.SFX=SFX;
 
+  // speaker icons (plain SVG, so no emoji font is needed)
+  const SPK='<svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-.25em"><path d="M4 9h4l5-4v14l-5-4H4z"/>';
+  const ICON_ON=SPK+'<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+  const ICON_OFF=SPK+'<path d="M17 9l5 6M22 9l-5 6"/></svg>';
   function mountToggle(){
     const btn=document.getElementById('sfx-toggle');
     if(!btn||btn.dataset.sfxMounted)return;
     btn.dataset.sfxMounted='1';
-    btn.textContent=muted?'🔇':'🔊';
+    btn.innerHTML=muted?ICON_OFF:ICON_ON;
     btn.setAttribute('aria-label','Toggle sound');
     btn.addEventListener('click',()=>{
       const m=SFX.toggleMute();
-      btn.textContent=m?'🔇':'🔊';
+      btn.innerHTML=m?ICON_OFF:ICON_ON;
     });
   }
   if(document.readyState==='loading'){

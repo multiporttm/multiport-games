@@ -92,7 +92,7 @@
     if (overlay) return;
     overlay = el('div'); overlay.id = 'ai-overlay';
     var box = el('div'); box.id = 'ai-modal'; if (document.body.classList.contains('home')) { box.className = 'glass'; box.setAttribute('data-glass', ''); } box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'AI game finder');
-    box.appendChild(el('h2', null, '🤖 AI Game Finder'));
+    var h2 = el('h2'); h2.innerHTML = (window.Icons ? window.Icons.html('sparkle') + ' ' : '') + 'AI Game Finder'; box.appendChild(h2);
     box.appendChild(el('p', 'ai-sub', 'Describe the game you want and I\'ll find the closest matches in the catalog.'));
     var row = el('div', 'ai-row');
     input = el('input'); input.type = 'text'; input.id = 'ai-input'; input.maxLength = 200; input.placeholder = 'e.g. a scary game where I shoot zombies';
@@ -127,7 +127,10 @@
       var tx = el('div', 'ai-txt');
       tx.appendChild(el('div', 'ai-name', g.name));
       tx.appendChild(el('div', 'ai-desc', d.text || ''));
-      a.appendChild(el('div', 'ai-ico', g.emoji)); a.appendChild(tx); list.appendChild(a);
+      var ic = el('div', 'ai-ico'), im = document.createElement('img');
+      im.src = 'thumbs/' + g.id + '.jpg'; im.alt = ''; im.width = 48; im.height = 48; im.loading = 'lazy';
+      im.addEventListener('error', function () { im.remove(); }, { once: true });
+      ic.appendChild(im); a.appendChild(ic); a.appendChild(tx); list.appendChild(a);
     });
   }
   var runId = 0;
