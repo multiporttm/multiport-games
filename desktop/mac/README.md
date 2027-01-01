@@ -13,7 +13,7 @@ If the bundled files are missing it falls back to the live website.
 - `.github/workflows/build-mac-app.yml` runs `build.sh` on a GitHub Mac, and publishes the DMG as the release
   `mac-app`. The disk image is far too big for the website itself (Cloudflare Pages allows 25 MB per file), so it is
   downloaded from:
-  https://github.com/36elyanm/multiport-games/releases/download/mac-app/MultiportGames-Mac.dmg
+  https://github.com/multiporttm/multiport-games/releases/download/mac-app/MultiportGames-Mac.dmg
   Run it from the Actions tab ("Build Mac app" > Run workflow) whenever you want a fresh copy with the latest games.
 
 What still needs the internet in the app: leaderboards, bug reports, the AI finder's refinement step, and signing in
