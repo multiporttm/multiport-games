@@ -52,7 +52,49 @@ GAMES=$(ls "$SITE/games" | wc -l | tr -d ' ')
 [ "$GAMES" -gt 4000 ] || { echo "only $GAMES games bundled"; exit 1; }
 echo "bundled $GAMES games, $(du -sh "$SITE" | cut -f1) of files"
 
-# 4. the disk image: the app plus a shortcut to Applications
-ln -s /Applications "$OUT/stage/Applications"
-hdiutil create -volname "Multiport Games" -srcfolder "$OUT/stage" -ov -format UDZO -fs HFS+ "$OUT/MultiportGames-Mac.dmg"
+# 4. the disk image: the app, a shortcut to Applications, the install guide, and a picture with instructions behind them
+STAGE="$OUT/stage"
+ln -s /Applications "$STAGE/Applications"
+mkdir -p "$STAGE/.background"
+cp "$HERE/dmg-background.png" "$STAGE/.background/background.png"
+cp "$ROOT/install-mac.html" "$STAGE/How to install.html"
+
+VOL="Multiport Games"
+hdiutil create -volname "$VOL" -srcfolder "$STAGE" -ov -format UDRW -fs HFS+ "$OUT/rw.dmg" >/dev/null
+hdiutil detach "/Volumes/$VOL" -force >/dev/null 2>&1 || true
+DEV=$(hdiutil attach "$OUT/rw.dmg" -readwrite -noverify -noautoopen | grep -E '^/dev/' | sed 1q | awk '{print $1}')
+sleep 3
+
+# Window layout (icon positions, size, background) is set through Finder. It is best effort: if Finder does not answer in
+# 120 seconds the disk image is still built, just without the arranged window.
+cat > "$OUT/layout.applescript" <<'AS'
+tell application "Finder"
+  tell disk "Multiport Games"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {200, 120, 860, 588}
+    set opts to the icon view options of container window
+    set arrangement of opts to not arranged
+    set icon size of opts to 96
+    set text size of opts to 13
+    set background picture of opts to file ".background:background.png"
+    set position of item "Multiport Games.app" of container window to {170, 165}
+    set position of item "Applications" of container window to {490, 165}
+    set position of item "How to install.html" of container window to {330, 335}
+    update without registering applications
+    delay 3
+    close
+  end tell
+end tell
+AS
+osascript "$OUT/layout.applescript" & OSA=$!
+( sleep 120; kill "$OSA" 2>/dev/null ) & WATCH=$!
+if wait "$OSA"; then echo "window layout applied"; else echo "WARNING: window layout was not applied (Finder did not answer)"; fi
+kill "$WATCH" 2>/dev/null || true
+sync; sleep 2
+for i in 1 2 3 4 5; do hdiutil detach "$DEV" >/dev/null 2>&1 && break || { sleep 3; [ $i = 5 ] && hdiutil detach "$DEV" -force; }; done
+hdiutil convert "$OUT/rw.dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$OUT/MultiportGames-Mac.dmg" >/dev/null
+rm -f "$OUT/rw.dmg"
 ls -lh "$OUT/MultiportGames-Mac.dmg"
