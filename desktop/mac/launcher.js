@@ -26,6 +26,61 @@ const siteDir = resources ? resources + '/site' : null;
 const fm = $.NSFileManager.defaultManager;
 const haveSite = !!siteDir && fm.fileExistsAtPath(siteDir + '/index.html');
 
+// ---- updates ----
+// The app is a copy of the site made at build time. "Update App" compares the build this copy came from with the latest
+// release on GitHub and, if they differ, opens the download of the new disk image.
+ObjC.import('stdlib');
+const RELEASE_API = 'https://api.github.com/repos/multiporttm/multiport-games/releases/tags/mac-app';
+const DOWNLOAD_URL = 'https://github.com/multiporttm/multiport-games/releases/download/mac-app/MultiportGames-Mac.dmg';
+
+function readBuildInfo() {
+  try {
+    const txt = $.NSString.stringWithContentsOfFileEncodingError(resources + '/build-info.json', $.NSUTF8StringEncoding, null);
+    return JSON.parse(ObjC.unwrap(txt));
+  } catch (e) { return {}; }
+}
+function checkLatest() {            // returns { status: 'current' | 'available' | 'error', detail }
+  try {
+    const req = $.NSMutableURLRequest.requestWithURL($.NSURL.URLWithString(RELEASE_API));
+    req.timeoutInterval = 15;
+    req.setValueForHTTPHeaderField('application/vnd.github+json', 'Accept');
+    req.setValueForHTTPHeaderField('MultiportGamesApp', 'User-Agent');
+    const data = $.NSURLConnection.sendSynchronousRequestReturningResponseError(req, null, null);
+    if (!data || data.isNil()) return { status: 'error', detail: 'Could not reach GitHub. Check your internet connection.' };
+    const body = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)));
+    const m = String(body.body || '').match(/\b[0-9a-f]{40}\b/);
+    if (!m) return { status: 'error', detail: 'The latest release could not be read.' };
+    const mine = readBuildInfo().commit;
+    return { status: mine && mine === m[0] ? 'current' : 'available', detail: m[0].slice(0, 7), published: body.published_at || '' };
+  } catch (e) { return { status: 'error', detail: 'The update check failed: ' + e }; }
+}
+function showAlert(title, text, buttons) {       // returns the index of the clicked button
+  const a = $.NSAlert.alloc.init;
+  a.messageText = title; a.informativeText = text;
+  buttons.forEach((b) => a.addButtonWithTitle(b));
+  return Number(a.runModal) - 1000;
+}
+function updateApp() {
+  const r = checkLatest();
+  if (r.status === 'current') {
+    showAlert('Multiport Games is up to date', 'You have the newest version of the app.', ['OK']);
+  } else if (r.status === 'available') {
+    const pick = showAlert('A new version is available',
+      'Download it, open the disk image, drag Multiport Games into Applications, and choose Replace. The new version has the latest games.',
+      ['Download Update', 'Not Now']);
+    if (pick === 0) $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(DOWNLOAD_URL));
+  } else {
+    showAlert('Could not check for updates', r.detail, ['OK']);
+  }
+}
+// Test hook used by the build workflow: MPG_UPDATE_CHECK=print prints the result and quits; =show opens the dialog.
+const testMode = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('MPG_UPDATE_CHECK')) || '';
+if (testMode === 'print') {
+  const r = checkLatest();
+  $.NSFileHandle.fileHandleWithStandardOutput.writeData($.NSString.stringWithString('update-check: ' + JSON.stringify(r) + ' build=' + JSON.stringify(readBuildInfo()) + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+  $.exit(0);
+}
+
 const app = $.NSApplication.sharedApplication;
 app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
 
@@ -67,6 +122,14 @@ if (haveSite) {
 win.contentView = webView;
 
 // ---- menu bar ----
+ObjC.registerSubclass({
+  name: 'MPGMenuController',
+  superclass: 'NSObject',
+  methods: {
+    'updateApp:': { types: ['void', ['id']], implementation: function (sender) { updateApp(); } },
+  },
+});
+const menuController = $.MPGMenuController.alloc.init;
 try {
   const item = (menu, title, action, key, mods) => {
     const it = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent(title, action, key || '');
@@ -86,6 +149,8 @@ try {
   const mainMenu = $.NSMenu.alloc.init;
   top('Multiport Games', (m) => {
     item(m, 'About Multiport Games', 'orderFrontStandardAboutPanel:');
+    const upd = item(m, 'Update App\u2026', 'updateApp:', 'u');
+    try { upd.target = menuController; } catch (e) {}
     sep(m);
     item(m, 'Hide Multiport Games', 'hide:', 'h');
     item(m, 'Hide Others', 'hideOtherApplications:', 'h', $.NSEventModifierFlagCommand | $.NSEventModifierFlagOption);
@@ -134,5 +199,7 @@ try {
   });
   app.delegate = $.MPGAppDelegate.alloc.init;
 } catch (e) {}
+
+if (testMode === 'show') updateApp();
 
 app.run;

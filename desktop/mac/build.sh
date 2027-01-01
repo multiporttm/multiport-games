@@ -43,6 +43,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Which build this is. "Update App" in the app's menu compares this commit with the one in the latest release.
+COMMIT="${APP_COMMIT:-${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}}"
+printf '{"commit":"%s","built":"%s"}\n' "$COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/Contents/Resources/build-info.json"
+
 # 3. sanity checks (fail the build instead of shipping a broken app)
 SITE="$APP/Contents/Resources/site"
 for f in index.html welcome.html css/style.css css/home.css js/icons.js js/i18n.js games/snake.html thumbs/snake.jpg; do

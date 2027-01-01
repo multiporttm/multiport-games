@@ -18,3 +18,7 @@ If the bundled files are missing it falls back to the live website.
 
 What still needs the internet in the app: leaderboards, bug reports, the AI finder's refinement step, and signing in
 (the sign-in sites open in the app window; the signed-in state lives on the website, not in the bundled copy).
+
+"Update App..." (in the app menu, Cmd+U) compares `Contents/Resources/build-info.json` (the commit the app was built from,
+written by `build.sh`) with the commit named in the latest `mac-app` release notes, and opens the download if they differ.
+The build workflow tests it on the Mac runner: `MPG_UPDATE_CHECK=print` runs the check without a window, `=show` opens the dialog.
