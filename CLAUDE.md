@@ -107,6 +107,12 @@ named `AI`; without it the finder still works locally.
   (GET confirms, POST unsubscribes; List-Unsubscribe + one-click headers are sent). New games must be appended at the END of GAMES:
   the newsletter shows the last 6.
 
+## Mac app (desktop/mac)
+The Mac app bundles the whole site and runs it from local files (`file://`), see `desktop/mac/README.md`. Because of that, pages must keep
+working without a web server: use RELATIVE links, never rely on clean URLs outside `desktop/mac/app-shim.js` (which adds `.html`), and
+remember anything under `/api/` only works online. The DMG is built by `.github/workflows/build-mac-app.yml` on a Mac runner and published as
+the `mac-app` release (it is too big for the website or the repo). Test the file:// behaviour in Chromium with `--allow-file-access-from-files`.
+
 ## Gotchas learned the hard way
 - Verify thumbnails by eye; file existence is not enough.
 - The daily catalog-growth job runs in the cloud and pushes to the dev branch. Pull/rebase first,

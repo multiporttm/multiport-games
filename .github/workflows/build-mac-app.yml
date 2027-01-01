@@ -1,0 +1,55 @@
+# Builds the Mac app with the whole site inside it and publishes it as a GitHub release, because the
+# disk image is far too big for the website itself (Cloudflare Pages allows 25 MB per file).
+# Run it from the repository's Actions tab ("Build Mac app" -> Run workflow).
+name: Build Mac app
+
+on:
+  workflow_dispatch: {}
+  # Also builds whenever the app code or this workflow changes on the development branch.
+  push:
+    branches: [claude/mini-games-website-Nscyd]
+    paths:
+      - 'desktop/mac/**'
+      - '.github/workflows/build-mac-app.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the app and disk image
+        run: bash desktop/mac/build.sh "$RUNNER_TEMP/out"
+
+      - name: Smoke test (starts the app, waits, takes a screenshot)
+        continue-on-error: true
+        run: |
+          hdiutil attach "$RUNNER_TEMP/out/MultiportGames-Mac.dmg" -mountpoint /Volumes/MPG -nobrowse -quiet
+          "/Volumes/MPG/Multiport Games.app/Contents/MacOS/MultiportGames" > "$RUNNER_TEMP/app.log" 2>&1 &
+          sleep 25
+          screencapture -x "$RUNNER_TEMP/screenshot.png" || true
+          pkill -f MultiportGames || true
+          hdiutil detach /Volumes/MPG -quiet || true
+          cat "$RUNNER_TEMP/app.log" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: |
+            ${{ runner.temp }}/out/MultiportGames-Mac.dmg
+            ${{ runner.temp }}/screenshot.png
+            ${{ runner.temp }}/app.log
+          if-no-files-found: warn
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete mac-app --yes --cleanup-tag || true
+          gh release create mac-app "$RUNNER_TEMP/out/MultiportGames-Mac.dmg" \
+            --title "Multiport Games for Mac" \
+            --notes "The Mac app with the whole site inside it. Download MultiportGames-Mac.dmg, open it, and drag Multiport Games to Applications. Built from commit ${GITHUB_SHA}." \
+            --latest=false
