@@ -17,6 +17,11 @@ rsync -a \
   --exclude '.DS_Store' \
   "$ROOT/" "$APP/Contents/Resources/site/"
 
+# Smaller thumbnails inside the app. The web view keeps every picture it shows decoded in memory (512 px = about 1 MB each) and
+# the cards only show them at about 210 px, so 384 px looks the same and uses roughly half the memory.
+find "$APP/Contents/Resources/site/thumbs" -name '*.jpg' -print0 | xargs -0 -n 300 sips -Z 384 -s format jpeg -s formatOptions 82 >/dev/null \
+  || echo "WARNING: could not shrink the thumbnails"
+
 # 2. launcher, page shim, icon, Info.plist
 # The app itself is a compiled program (not a script), so macOS names it "Multiport Games" everywhere.
 # Built twice (Apple silicon + Intel) and joined into one universal binary.

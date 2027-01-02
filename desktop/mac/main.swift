@@ -89,6 +89,11 @@ final class AppController: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavi
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "mpgApp")   // the page's "Update App" menu item talks to the app through this
         config.mediaTypesRequiringUserActionForPlayback = []
+        // Use less memory: don't keep pages you have left in the web view's back/forward page cache (each game page holds
+        // canvases and audio). Uses a private WebKit setting, so only if this macOS version has it.
+        if config.preferences.responds(to: NSSelectorFromString("_setUsesPageCache:")) {
+            config.preferences.setValue(false, forKey: "usesPageCache")
+        }
         let resources = Bundle.main.resourceURL
         let siteDir = resources?.appendingPathComponent("site")
         let haveSite = siteDir.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) } ?? false

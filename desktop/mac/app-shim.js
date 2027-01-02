@@ -21,11 +21,16 @@
   }
   withRoot(function (root) {
     root.classList.add('app-mode');
-    // Safe mode for the Mac web view: no backdrop blur. Blurred glass panels can make text and images in the
-    // top bar disappear in that engine, so the app uses plain, slightly translucent panels instead.
+    // Light mode for the Mac web view, for speed and for a readable top bar. Blurred "glass" panels over a running game, a
+    // background fixed in place, and big soft shadows are what make games laggy on lighter Macs (and blurred panels could
+    // make text and images in the top bar disappear). So the app uses plain translucent panels instead. Games themselves
+    // are not touched.
     var st = document.createElement('style');
     st.textContent =
-      'html.app-mode .glass, html.app-mode .glass::before, html.app-mode .glass::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}' +
+      'html.app-mode *,html.app-mode *::before,html.app-mode *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}' +
+      'html.app-mode body,html.app-mode body.home{background-attachment:scroll!important}' +
+      'html.app-mode .game-frame,html.app-mode .game-instructions,html.app-mode .back-btn,html.app-mode .sfx-toggle{box-shadow:none!important}' +
+      'html.app-mode .game-frame{background:#0b0b14!important}' +
       'html.app-mode body.home .glass{background:rgba(255,255,255,.88)!important}' +
       'html.app-mode .glass::after{display:none}';
     root.appendChild(st);
