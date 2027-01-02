@@ -1,7 +1,7 @@
 # Multiport Games for Mac
 
-`launcher.js` is the whole native app: it opens the website that is bundled INSIDE the app
-(`Contents/Resources/site`) in a window, with a normal Mac menu bar (app menu, Edit, View, Window).
+`main.swift` is the whole native app (compiled by `build.sh` into a universal binary, so macOS names it "Multiport Games" in the menu bar and Dock; the earlier script launcher showed "osascript"). It opens the website that is bundled INSIDE the app
+(`Contents/Resources/site`) in a window, with a normal Mac menu bar (app menu, Edit, View, Window, Help).
 If the bundled files are missing it falls back to the live website.
 
 - `app-shim.js` is injected into every page. It only acts when the site runs from local files: it turns
@@ -19,6 +19,6 @@ If the bundled files are missing it falls back to the live website.
 What still needs the internet in the app: leaderboards, bug reports, the AI finder's refinement step, and signing in
 (the sign-in sites open in the app window; the signed-in state lives on the website, not in the bundled copy).
 
-"Update App..." (in the app menu, Cmd+U) compares `Contents/Resources/build-info.json` (the commit the app was built from,
+"Update App..." (in the app menu with Cmd+U, in the Help menu, and in the website's own menu inside the app) compares `Contents/Resources/build-info.json` (the commit the app was built from,
 written by `build.sh`) with the commit named in the latest `mac-app` release notes, and opens the download if they differ.
 The build workflow tests it on the Mac runner: `MPG_UPDATE_CHECK=print` runs the check without a window, `=show` opens the dialog.

@@ -18,8 +18,14 @@ rsync -a \
   "$ROOT/" "$APP/Contents/Resources/site/"
 
 # 2. launcher, page shim, icon, Info.plist
-cp "$HERE/launcher.js"   "$APP/Contents/MacOS/MultiportGames"
-chmod +x                 "$APP/Contents/MacOS/MultiportGames"
+# The app itself is a compiled program (not a script), so macOS names it "Multiport Games" everywhere.
+# Built twice (Apple silicon + Intel) and joined into one universal binary.
+swiftc -O -swift-version 5 -target arm64-apple-macos11.0  -framework Cocoa -framework WebKit "$HERE/main.swift" -o "$OUT/MultiportGames-arm64"
+swiftc -O -swift-version 5 -target x86_64-apple-macos11.0 -framework Cocoa -framework WebKit "$HERE/main.swift" -o "$OUT/MultiportGames-x86_64"
+lipo -create "$OUT/MultiportGames-arm64" "$OUT/MultiportGames-x86_64" -output "$APP/Contents/MacOS/MultiportGames"
+rm -f "$OUT/MultiportGames-arm64" "$OUT/MultiportGames-x86_64"
+chmod +x "$APP/Contents/MacOS/MultiportGames"
+lipo -info "$APP/Contents/MacOS/MultiportGames"
 cp "$HERE/app-shim.js"   "$APP/Contents/Resources/app-shim.js"
 cp "$HERE/AppIcon.icns"  "$APP/Contents/Resources/AppIcon.icns"
 VERSION="${APP_VERSION:-$(date +%Y.%m.%d)}"
@@ -55,6 +61,10 @@ done
 GAMES=$(ls "$SITE/games" | wc -l | tr -d ' ')
 [ "$GAMES" -gt 4000 ] || { echo "only $GAMES games bundled"; exit 1; }
 echo "bundled $GAMES games, $(du -sh "$SITE" | cut -f1) of files"
+
+# Ad-hoc signature (no Apple developer account): Apple silicon Macs refuse to start unsigned programs.
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep "$APP" && echo "app signature ok"
 
 # 4. the disk image: the app, a shortcut to Applications, the install guide, and a picture with instructions behind them
 STAGE="$OUT/stage"

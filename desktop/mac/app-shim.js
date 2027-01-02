@@ -31,6 +31,21 @@
     root.appendChild(st);
   });
 
+  // Menu item "Update App" in the site's own menu (the app answers through its message handler).
+  document.addEventListener('DOMContentLoaded', function () {
+    var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mpgApp;
+    var menu = document.getElementById('header-menu');
+    if (!bridge || !menu || document.getElementById('update-app-btn')) return;
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'menu-item'; b.id = 'update-app-btn';
+    var ic = document.createElement('span'); ic.className = 'menu-icon';
+    if (window.Icons && window.Icons.html) ic.innerHTML = window.Icons.html('replay');
+    var tx = document.createElement('span'); tx.textContent = 'Update App';
+    b.appendChild(ic); b.appendChild(tx);
+    b.addEventListener('click', function () { try { bridge.postMessage('update'); } catch (e) {} });
+    menu.insertBefore(b, document.getElementById('auth-btns') || null);
+  });
+
   // 1. The live site's API (leaderboards, bug reports, AI finder, sign-in) needs the internet.
   var realFetch = window.fetch;
   if (realFetch) {
